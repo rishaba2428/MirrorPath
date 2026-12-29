@@ -2665,11 +2665,12 @@
 
     const mirrorIdx = findMirrorAtPoint(px, py, m);
     if (mirrorIdx !== -1) {
-      rotateMirror(mirrorIdx, event.shiftKey ? -45 : 45);
+      const stepDeg = event.button === 2 || event.shiftKey ? -45 : 45;
+      rotateMirror(mirrorIdx, stepDeg);
       return;
     }
 
-    if (state.mode !== "playing") return;
+    if (event.button === 2 || state.mode !== "playing") return;
     state.pointerActive = true;
     canvas.setPointerCapture(event.pointerId);
     movePlayerByPointer(event.clientX, event.clientY);
@@ -2695,6 +2696,13 @@
 
   canvas.addEventListener("pointerup", stopPointer);
   canvas.addEventListener("pointercancel", stopPointer);
+  canvas.addEventListener("contextmenu", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const m = getHalfMetrics();
+    if (findMirrorAtPoint(event.clientX - rect.left, event.clientY - rect.top, m) !== -1) {
+      event.preventDefault();
+    }
+  });
 
   // Mobile D-pad touch bindings
   document.querySelectorAll(".dpad-btn").forEach((btn) => {

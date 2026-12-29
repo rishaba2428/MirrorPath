@@ -41,6 +41,10 @@
           <span class="hud-value hud-moves" id="hudMoves">0</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Score</span>
+          <span class="hud-value hud-score" id="hudScore">0</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Laser</span>
           <span class="hud-value hud-laser" id="hudLaser">Standby</span>
         </div>
@@ -190,11 +194,20 @@
         <div class="overlay-card">
           <span class="badge overlay-badge" id="overlayBadge">Level 1 · Phase 10</span>
           <h1 class="overlay-title" id="overlayTitle">First Reflection</h1>
+          <div class="overlay-stars" id="overlayStars" aria-label="Star rating" hidden>
+            <span class="star-icon">★</span>
+            <span class="star-icon">★</span>
+            <span class="star-icon">★</span>
+          </div>
           <p class="overlay-text" id="overlayText">
             Fire the laser and rotate the mirrors so the reflected beam hits targets in exact order
             (1 → 2 → 3).
           </p>
           <div class="overlay-stats" id="overlayStats" hidden>
+            <div class="stat-box">
+              <span class="stat-label">Score</span>
+              <span class="stat-value stat-accent" id="statScore">0</span>
+            </div>
             <div class="stat-box">
               <span class="stat-label">Time</span>
               <span class="stat-value" id="statTime">00:00</span>
@@ -202,6 +215,10 @@
             <div class="stat-box">
               <span class="stat-label">Moves</span>
               <span class="stat-value" id="statMoves">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Best</span>
+              <span class="stat-value" id="statBest">0</span>
             </div>
           </div>
           <div class="overlay-actions">

@@ -27,9 +27,13 @@
   const hudSequence = document.getElementById("hudSequence");
   const hudTime = document.getElementById("hudTime");
   const hudMoves = document.getElementById("hudMoves");
+  const hudScore = document.getElementById("hudScore");
+  const overlayStars = document.getElementById("overlayStars");
   const overlayStats = document.getElementById("overlayStats");
+  const statScore = document.getElementById("statScore");
   const statTime = document.getElementById("statTime");
   const statMoves = document.getElementById("statMoves");
+  const statBest = document.getElementById("statBest");
   const hudState = document.getElementById("hudState");
   const hudLaser = document.getElementById("hudLaser");
   const hudDetect = document.getElementById("hudDetect");
@@ -45,13 +49,36 @@
   // Phase 10 — Playable Levels with required target sequence (T1 → T2 → ... → Goal).
   // Coordinates are normalized strictly inside the LEFT half (0..1, 0..1);
   // the RIGHT realm mathematically reflects position & negates mirror angles.
+  const PROGRESS_STORAGE_KEY = "mirrorpath-progress-v1";
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveProgress(progress) {
+    try {
+      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   const LEVELS = [
     {
       id: 1,
       title: "First Reflection",
       description:
-        "Fire the laser and rotate M1 & M5 so the beam strikes targets in order: 1 → 2 → 3.",
-      hint: "Click M1 once (+45°) and M5 once (+45°) to complete the chain.",
+        "Fire the laser and rotate M1, M3 & M5 so the beam strikes targets in order: 1 → 2 → 3.",
+      hint: "Align M1 (45°), M3 (−45°), and M5 (45°) to complete the chain.",
+      baseScore: 1000,
+      parMoves: 5,
+      parTime: 45,
       pathNodes: [
         { nx: 0.24, ny: 0.84, kind: "start" },
         { nx: 0.24, ny: 0.64, kind: "bend" },
@@ -80,6 +107,9 @@
       description:
         "Guide the beam from the inner emitter across 4 targets in exact order: 1 → 2 → 3 → 4.",
       hint: "Align M1 (−45°), M2 (−45°), M4 (45°), and M5 (−45°) to avoid the center axis.",
+      baseScore: 1500,
+      parMoves: 8,
+      parTime: 60,
       pathNodes: [
         { nx: 0.76, ny: 0.84, kind: "start" },
         { nx: 0.76, ny: 0.66, kind: "bend" },
@@ -175,6 +205,11 @@
     elapsedSeconds: 0,
     lastDisplayedSec: -1,
     moves: 0,
+    score: 0,
+    stars: 0,
+    mistakes: 0,
+    hintsUsed: 0,
+    progress: loadProgress(),
     mirrors: createInitialMirrors(0),
     selectedMirrorIndex: 0,
     hoveredMirrorIndex: -1,
@@ -363,6 +398,46 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
+  function calculateLevelResult(level) {
+    const speedBonus = Math.max(0, Math.round((level.parTime - state.elapsedSeconds) * 10));
+    const moveDiff = level.parMoves - state.moves;
+    const moveBonus = moveDiff >= 0 ? moveDiff * 60 : Math.max(-350, moveDiff * 35);
+    const perfectBonus = state.mistakes === 0 ? 200 : 0;
+    const hintPenalty = state.hintsUsed * 50;
+    const score = Math.max(100, Math.round(level.baseScore + speedBonus + moveBonus + perfectBonus - hintPenalty));
+
+    let stars = 1;
+    if (state.mistakes === 0 && state.moves <= level.parMoves + 2 && state.elapsedSeconds <= level.parTime && state.hintsUsed === 0) {
+      stars = 3;
+    } else if (state.moves <= level.parMoves + 6 || state.elapsedSeconds <= level.parTime * 1.6) {
+      stars = 2;
+    }
+    return { score, stars };
+  }
+
+  function recordLevelCompletion() {
+    const level = LEVELS[state.levelIndex] || LEVELS[0];
+    const result = calculateLevelResult(level);
+    state.score = result.score;
+    state.stars = result.stars;
+
+    const key = `L${level.id}`;
+    const prev = state.progress[key] || { bestScore: 0, bestStars: 0, bestTime: null };
+    state.progress[key] = {
+      bestScore: Math.max(prev.bestScore || 0, result.score),
+      bestStars: Math.max(prev.bestStars || 0, result.stars),
+      bestTime:
+        prev.bestTime === null
+          ? Math.round(state.elapsedSeconds)
+          : Math.min(prev.bestTime, Math.round(state.elapsedSeconds)),
+    };
+    saveProgress(state.progress);
+  }
+
+  function getTotalBestScore() {
+    return LEVELS.reduce((sum, lvl) => sum + ((state.progress[`L${lvl.id}`] || {}).bestScore || 0), 0);
+  }
+
   function updateHud() {
     const level = LEVELS[state.levelIndex] || LEVELS[0];
 
@@ -395,6 +470,16 @@
 
     if (hudMoves) {
       hudMoves.textContent = String(state.moves);
+    }
+
+    if (hudScore) {
+      const shownScore =
+        state.mode === "complete"
+          ? state.score
+          : state.mode === "ready"
+          ? getTotalBestScore()
+          : calculateLevelResult(level).score;
+      hudScore.textContent = String(shownScore);
     }
 
     if (hudMirror && state.mirrors[state.selectedMirrorIndex]) {
@@ -482,15 +567,25 @@
     if (!overlay) return;
     if (secondaryOverlayBtn) secondaryOverlayBtn.hidden = true;
     if (overlayStats) overlayStats.hidden = true;
+    if (overlayStars) overlayStars.hidden = true;
 
     if (state.mode === "playing") {
       overlay.classList.add("is-hidden");
     } else if (state.mode === "complete") {
       const hasNext = state.levelIndex < LEVELS.length - 1;
+      const lvlRecord = state.progress[`L${level.id}`] || { bestScore: state.score };
       overlay.classList.remove("is-hidden");
       if (overlayStats) overlayStats.hidden = false;
+      if (overlayStars) {
+        overlayStars.hidden = false;
+        overlayStars.querySelectorAll(".star-icon").forEach((starEl, i) => {
+          starEl.classList.toggle("is-earned", i < state.stars);
+        });
+      }
+      if (statScore) statScore.textContent = String(state.score);
       if (statTime) statTime.textContent = formatClock(state.elapsedSeconds);
       if (statMoves) statMoves.textContent = String(state.moves);
+      if (statBest) statBest.textContent = String(lvlRecord.bestScore || state.score);
       if (overlayBadge) overlayBadge.textContent = `Level ${level.id} Complete`;
       if (overlayTitle) overlayTitle.textContent = hasNext ? `${level.title} Cleared!` : "All Levels Cleared!";
       if (overlayText) {
@@ -691,6 +786,10 @@
     state.laser.bounces = detected.size;
     state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
 
+    if (!sequenceValid && prevSeqValid && state.mode === "playing") {
+      state.mistakes += 1;
+    }
+
     if (sequenceComplete && state.mode === "playing") {
       // Wait briefly so the player sees the emerald beam lock into the final target
       if (state.laser.travelDist >= trace.totalDist - 1 && !state.pendingVictory) {
@@ -748,6 +847,7 @@
         if (state.victoryTimer <= 0) {
           state.pendingVictory = false;
           state.victoryTimer = 0;
+          recordLevelCompletion();
           state.mode = "complete";
           state.activeKeys.clear();
           state.activeDirs.clear();
@@ -2180,6 +2280,10 @@
     state.elapsedSeconds = 0;
     state.lastDisplayedSec = 0;
     state.moves = 0;
+    state.score = 0;
+    state.stars = 0;
+    state.mistakes = 0;
+    state.hintsUsed = 0;
     state.mode = autoStart ? "playing" : "ready";
     resetLaserState(autoStart);
     evaluatePathStatus();

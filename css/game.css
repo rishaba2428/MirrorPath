@@ -172,12 +172,49 @@
   font-variant-numeric: tabular-nums;
 }
 
+.hud-score {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
 [data-theme="light"] .hud-time {
   color: #0f172a;
 }
 
 [data-theme="light"] .hud-moves {
   color: #b45309;
+}
+
+[data-theme="light"] .hud-score {
+  color: #0284c7;
+}
+
+.overlay-stars {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.15rem 0 0.7rem;
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.overlay-stars[hidden] {
+  display: none;
+}
+
+.star-icon {
+  color: rgba(148, 163, 184, 0.35);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.star-icon.is-earned {
+  color: #fbbf24;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+  transform: scale(1.08);
+}
+
+.stat-value.stat-accent {
+  color: var(--accent);
 }
 
 .overlay-stats {

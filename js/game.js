@@ -1,4 +1,4 @@
-// MirrorPath — Phase 2 Responsive Game Screen & Play Area Canvas
+// MirrorPath — Phase 2 & 3 Game Screen, Symmetrical Arena & Mirrored Paths
 
 (() => {
   const THEME_STORAGE_KEY = "mirrorpath-theme";
@@ -20,9 +20,26 @@
   const mobileToggleBtn = document.getElementById("mobileToggleBtn");
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
+  const hudPathSync = document.getElementById("hudPathSync");
   const hudDimensions = document.getElementById("hudDimensions");
 
   if (!shell || !canvas || !ctx) return;
+
+  // Normalized mirrored route defined strictly for the LEFT half (0..1, 0..1).
+  // The right-side path is mathematically reflected across centerX so both
+  // sides always remain perfectly symmetrical on every viewport size.
+  const MIRROR_PATH_NODES = [
+    { nx: 0.24, ny: 0.84, kind: "start" },
+    { nx: 0.24, ny: 0.64, kind: "bend" },
+    { nx: 0.72, ny: 0.64, kind: "checkpoint" },
+    { nx: 0.72, ny: 0.42, kind: "bend" },
+    { nx: 0.30, ny: 0.42, kind: "checkpoint" },
+    { nx: 0.30, ny: 0.24, kind: "bend" },
+    { nx: 0.66, ny: 0.16, kind: "goal" },
+  ];
+
+  const START_NODE = MIRROR_PATH_NODES[0];
+  const GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
 
   // Game screen state: "ready" | "playing" | "paused"
   const state = {
@@ -31,13 +48,20 @@
     height: 0,
     dpr: 1,
     bounds: { x: 0, y: 0, w: 0, h: 0 },
-    // Normalized player position within the left half of the play area (0..1)
-    player: { nx: 0.5, ny: 0.5, radius: 13 },
+    player: {
+      nx: START_NODE.nx,
+      ny: START_NODE.ny,
+      radius: 13,
+      angle: -Math.PI / 2, // Faces upward toward the route by default
+      onPath: true,
+      atGoal: false,
+    },
     trail: [],
     activeKeys: new Set(),
     activeDirs: new Set(),
     pointerActive: false,
     lastTime: 0,
+    time: 0,
     pulsePhase: 0,
   };
 
@@ -45,33 +69,123 @@
     const isLight = root.getAttribute("data-theme") === "light";
     return isLight
       ? {
-          canvasBg: "#f8fafc",
-          fieldBg: "#ffffff",
+          canvasBg: "#f1f5f9",
+          fieldLeft: "rgba(2, 132, 199, 0.045)",
+          fieldRight: "rgba(99, 102, 241, 0.045)",
+          fieldBase: "#ffffff",
           grid: "rgba(15, 23, 42, 0.06)",
-          border: "rgba(2, 132, 199, 0.45)",
-          mirrorLine: "rgba(99, 102, 241, 0.55)",
-          label: "rgba(71, 85, 105, 0.68)",
+          gridMajor: "rgba(15, 23, 42, 0.11)",
+          border: "rgba(2, 132, 199, 0.48)",
+          borderMirror: "rgba(99, 102, 241, 0.48)",
+          mirrorGlow: "rgba(99, 102, 241, 0.14)",
+          mirrorLine: "rgba(79, 70, 229, 0.65)",
+          mirrorCore: "#ffffff",
+          labelLeft: "rgba(2, 132, 199, 0.72)",
+          labelRight: "rgba(79, 70, 229, 0.72)",
+          labelMuted: "rgba(71, 85, 105, 0.65)",
           primary: "#0284c7",
           secondary: "#6366f1",
-          primaryGlow: "rgba(2, 132, 199, 0.22)",
-          secondaryGlow: "rgba(99, 102, 241, 0.2)",
+          primarySoft: "rgba(2, 132, 199, 0.12)",
+          secondarySoft: "rgba(99, 102, 241, 0.12)",
+          primaryGlow: "rgba(2, 132, 199, 0.25)",
+          secondaryGlow: "rgba(99, 102, 241, 0.24)",
+          pathBedLeft: "rgba(2, 132, 199, 0.085)",
+          pathBedRight: "rgba(99, 102, 241, 0.085)",
+          pathEdgeLeft: "rgba(2, 132, 199, 0.36)",
+          pathEdgeRight: "rgba(99, 102, 241, 0.36)",
+          goalAccent: "#059669",
+          goalSoft: "rgba(5, 150, 105, 0.16)",
           markerCore: "#ffffff",
-          corner: "#0284c7",
+          cornerLeft: "#0284c7",
+          cornerRight: "#6366f1",
+          tick: "rgba(15, 23, 42, 0.18)",
         }
       : {
-          canvasBg: "#0b1120",
-          fieldBg: "#0f172a",
-          grid: "rgba(148, 163, 184, 0.08)",
-          border: "rgba(56, 189, 248, 0.45)",
-          mirrorLine: "rgba(129, 140, 248, 0.55)",
-          label: "rgba(148, 163, 184, 0.68)",
+          canvasBg: "#070c18",
+          fieldLeft: "rgba(56, 189, 248, 0.045)",
+          fieldRight: "rgba(129, 140, 248, 0.045)",
+          fieldBase: "#0c1425",
+          grid: "rgba(148, 163, 184, 0.065)",
+          gridMajor: "rgba(148, 163, 184, 0.12)",
+          border: "rgba(56, 189, 248, 0.48)",
+          borderMirror: "rgba(129, 140, 248, 0.48)",
+          mirrorGlow: "rgba(129, 140, 248, 0.20)",
+          mirrorLine: "rgba(165, 180, 252, 0.68)",
+          mirrorCore: "#e0e7ff",
+          labelLeft: "rgba(56, 189, 248, 0.72)",
+          labelRight: "rgba(165, 180, 252, 0.72)",
+          labelMuted: "rgba(148, 163, 184, 0.58)",
           primary: "#38bdf8",
           secondary: "#818cf8",
+          primarySoft: "rgba(56, 189, 248, 0.13)",
+          secondarySoft: "rgba(129, 140, 248, 0.13)",
           primaryGlow: "rgba(56, 189, 248, 0.28)",
-          secondaryGlow: "rgba(129, 140, 248, 0.25)",
+          secondaryGlow: "rgba(129, 140, 248, 0.28)",
+          pathBedLeft: "rgba(56, 189, 248, 0.085)",
+          pathBedRight: "rgba(129, 140, 248, 0.085)",
+          pathEdgeLeft: "rgba(56, 189, 248, 0.34)",
+          pathEdgeRight: "rgba(129, 140, 248, 0.34)",
+          goalAccent: "#34d399",
+          goalSoft: "rgba(52, 211, 153, 0.18)",
           markerCore: "#f8fafc",
-          corner: "#38bdf8",
+          cornerLeft: "#38bdf8",
+          cornerRight: "#818cf8",
+          tick: "rgba(148, 163, 184, 0.24)",
         };
+  }
+
+  // Pure symmetry math helpers
+  function mirrorXAcrossAxis(x, centerX) {
+    return centerX + (centerX - x);
+  }
+
+  function getHalfMetrics() {
+    const { x, y, w, h } = state.bounds;
+    const halfW = w / 2;
+    const centerX = x + halfW;
+    const centerY = y + h / 2;
+    const margin = Math.max(state.player.radius + 8, Math.min(26, Math.min(halfW, h) * 0.07));
+    const usableW = Math.max(1, halfW - margin * 2);
+    const usableH = Math.max(1, h - margin * 2);
+    return { x, y, w, h, halfW, centerX, centerY, margin, usableW, usableH };
+  }
+
+  function normToPrimaryPx(nx, ny, m = getHalfMetrics()) {
+    return {
+      x: m.x + m.margin + nx * m.usableW,
+      y: m.y + m.margin + ny * m.usableH,
+    };
+  }
+
+  function distToSegment(px, py, ax, ay, bx, by) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+    return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+  }
+
+  function getLaneWidth(m = getHalfMetrics()) {
+    return Math.max(24, Math.min(48, Math.min(m.halfW, m.h) * 0.14));
+  }
+
+  function evaluatePathStatus() {
+    const m = getHalfMetrics();
+    const pos = normToPrimaryPx(state.player.nx, state.player.ny, m);
+    const laneHalf = getLaneWidth(m) * 0.56;
+
+    let minDist = Infinity;
+    for (let i = 0; i < MIRROR_PATH_NODES.length - 1; i++) {
+      const a = normToPrimaryPx(MIRROR_PATH_NODES[i].nx, MIRROR_PATH_NODES[i].ny, m);
+      const b = normToPrimaryPx(MIRROR_PATH_NODES[i + 1].nx, MIRROR_PATH_NODES[i + 1].ny, m);
+      const d = distToSegment(pos.x, pos.y, a.x, a.y, b.x, b.y);
+      if (d < minDist) minDist = d;
+    }
+
+    const goalPx = normToPrimaryPx(GOAL_NODE.nx, GOAL_NODE.ny, m);
+    state.player.onPath = minDist <= laneHalf;
+    state.player.atGoal = Math.hypot(pos.x - goalPx.x, pos.y - goalPx.y) <= laneHalf;
   }
 
   function applyTheme(theme) {
@@ -104,6 +218,16 @@
         state.mode === "playing" ? "Active" : state.mode === "paused" ? "Paused" : "Ready";
     }
 
+    if (hudPathSync) {
+      if (state.player.atGoal) {
+        hudPathSync.textContent = "At Goal";
+      } else if (state.mode === "ready") {
+        hudPathSync.textContent = "On Start";
+      } else {
+        hudPathSync.textContent = state.player.onPath ? "Aligned" : "Free Move";
+      }
+    }
+
     if (hudDimensions && state.bounds.w > 0) {
       hudDimensions.textContent = `${Math.round(state.bounds.w)}×${Math.round(state.bounds.h)}`;
     }
@@ -128,18 +252,18 @@
     } else if (state.mode === "paused") {
       overlay.classList.remove("is-hidden");
       if (overlayBadge) overlayBadge.textContent = "Paused";
-      if (overlayTitle) overlayTitle.textContent = "Game Paused";
+      if (overlayTitle) overlayTitle.textContent = "Arena Paused";
       if (overlayText) {
-        overlayText.textContent = "Resume anytime to continue testing the mirrored play area.";
+        overlayText.textContent = "Resume anytime to continue following the mirrored paths.";
       }
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 2 · Play Area";
-      if (overlayTitle) overlayTitle.textContent = "MirrorPath Canvas";
+      if (overlayBadge) overlayBadge.textContent = "Phase 3 · Game Design";
+      if (overlayTitle) overlayTitle.textContent = "MirrorPath Arena";
       if (overlayText) {
         overlayText.textContent =
-          "Responsive mirror play area ready for desktop and mobile. Press Start to test movement and symmetry bounds.";
+          "Symmetrical dual-realm play area with mirrored paths, luminous center dividing line, and twin player markers. Press Start to explore the mirrored route.";
       }
       if (startBtn) startBtn.textContent = "Start";
     }
@@ -159,9 +283,9 @@
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Safe inner play area padding scaled for mobile vs desktop
-    const padX = Math.max(12, Math.min(28, width * 0.032));
-    const padY = Math.max(12, Math.min(28, height * 0.04));
+    // Symmetrical inner play area frame padding scaled cleanly for mobile & desktop
+    const padX = Math.max(10, Math.min(28, Math.round(width * 0.03)));
+    const padY = Math.max(10, Math.min(26, Math.round(height * 0.038)));
 
     state.bounds = {
       x: padX,
@@ -171,28 +295,25 @@
     };
 
     const baseSize = Math.min(state.bounds.w / 2, state.bounds.h);
-    state.player.radius = Math.max(8, Math.min(15, baseSize * 0.048));
+    state.player.radius = Math.max(8, Math.min(14, baseSize * 0.044));
 
+    evaluatePathStatus();
     updateHud();
     render();
   }
 
   function getMarkerPositions() {
-    const { x, y, w, h } = state.bounds;
-    const halfW = w / 2;
-    const margin = state.player.radius + 6;
-    const usableW = Math.max(1, halfW - margin * 2);
-    const usableH = Math.max(1, h - margin * 2);
-
-    const primaryX = x + margin + state.player.nx * usableW;
-    const primaryY = y + margin + state.player.ny * usableH;
-
-    // Mirrored across the vertical center axis
-    const centerX = x + halfW;
-    const mirrorX = centerX + (centerX - primaryX);
-    const mirrorY = primaryY;
-
-    return { primaryX, primaryY, mirrorX, mirrorY, centerX };
+    const m = getHalfMetrics();
+    const primary = normToPrimaryPx(state.player.nx, state.player.ny, m);
+    const mirrorX = mirrorXAcrossAxis(primary.x, m.centerX);
+    return {
+      primaryX: primary.x,
+      primaryY: primary.y,
+      mirrorX,
+      mirrorY: primary.y,
+      centerX: m.centerX,
+      centerY: m.centerY,
+    };
   }
 
   function recordTrail() {
@@ -200,7 +321,7 @@
     const last = state.trail[state.trail.length - 1];
     if (!last || Math.hypot(nx - last.nx, ny - last.ny) > 0.008) {
       state.trail.push({ nx, ny });
-      if (state.trail.length > 26) state.trail.shift();
+      if (state.trail.length > 32) state.trail.shift();
     }
   }
 
@@ -209,22 +330,29 @@
     const px = clientX - rect.left;
     const py = clientY - rect.top;
 
-    const { x, y, w, h } = state.bounds;
-    const halfW = w / 2;
-    const margin = state.player.radius + 6;
-    const usableW = Math.max(1, halfW - margin * 2);
-    const usableH = Math.max(1, h - margin * 2);
-    const centerX = x + halfW;
+    const m = getHalfMetrics();
+    // Allow dragging/tapping on either realm and reflect smoothly across centerX
+    const mappedX = px > m.centerX ? mirrorXAcrossAxis(px, m.centerX) : px;
+    const nextNx = Math.max(0, Math.min(1, (mappedX - (m.x + m.margin)) / m.usableW));
+    const nextNy = Math.max(0, Math.min(1, (py - (m.y + m.margin)) / m.usableH));
 
-    // Allow touching either side of the mirror play area
-    const mappedX = px > centerX ? centerX - (px - centerX) : px;
-    state.player.nx = Math.max(0, Math.min(1, (mappedX - (x + margin)) / usableW));
-    state.player.ny = Math.max(0, Math.min(1, (py - (y + margin)) / usableH));
+    const prev = normToPrimaryPx(state.player.nx, state.player.ny, m);
+    const next = normToPrimaryPx(nextNx, nextNy, m);
+    const dist = Math.hypot(next.x - prev.x, next.y - prev.y);
+    if (dist > 1.5) {
+      state.player.angle = Math.atan2(next.y - prev.y, next.x - prev.x);
+    }
+
+    state.player.nx = nextNx;
+    state.player.ny = nextNy;
+    evaluatePathStatus();
     recordTrail();
+    updateHud();
   }
 
   function update(dt) {
-    state.pulsePhase += dt * 2.2;
+    state.time += dt;
+    state.pulsePhase += dt * 2.4;
 
     if (state.mode !== "playing") return;
 
@@ -240,13 +368,23 @@
       dx /= len;
       dy /= len;
 
-      const speed = 0.72; // Normalized play-area units per second
-      const { w, h } = state.bounds;
-      const aspect = Math.max(0.4, (w / 2) / Math.max(1, h));
+      const speed = 0.68; // Normalized units per second
+      const m = getHalfMetrics();
+      const aspect = Math.max(0.45, m.usableW / Math.max(1, m.usableH));
+
+      const prevOnPath = state.player.onPath;
+      const prevAtGoal = state.player.atGoal;
 
       state.player.nx = Math.max(0, Math.min(1, state.player.nx + (dx * speed * dt) / Math.max(0.85, aspect)));
       state.player.ny = Math.max(0, Math.min(1, state.player.ny + dy * speed * dt));
+      state.player.angle = Math.atan2(dy, dx);
+
+      evaluatePathStatus();
       recordTrail();
+
+      if (prevOnPath !== state.player.onPath || prevAtGoal !== state.player.atGoal) {
+        updateHud();
+      }
     }
   }
 
@@ -261,120 +399,450 @@
     ctx.closePath();
   }
 
-  function render() {
-    const { width, height, bounds } = state;
-    if (!width || !height) return;
-
-    const palette = getPalette();
-    ctx.clearRect(0, 0, width, height);
-
-    // Background fill
-    ctx.fillStyle = palette.canvasBg;
-    ctx.fillRect(0, 0, width, height);
-
-    // Play area surface
-    const cornerRadius = Math.max(10, Math.min(18, bounds.w * 0.02));
-    drawRoundedRect(bounds.x, bounds.y, bounds.w, bounds.h, cornerRadius);
-    ctx.fillStyle = palette.fieldBg;
-    ctx.fill();
-
-    // Clip grid & trails inside play area
-    ctx.save();
-    drawRoundedRect(bounds.x, bounds.y, bounds.w, bounds.h, cornerRadius);
-    ctx.clip();
-
-    // Responsive coordinate grid
-    const gridSize = Math.max(24, Math.min(48, Math.round(Math.min(bounds.w, bounds.h) / 9)));
-    const centerX = bounds.x + bounds.w / 2;
-
-    ctx.strokeStyle = palette.grid;
-    ctx.lineWidth = 1;
+  function drawDiamond(cx, cy, size) {
     ctx.beginPath();
-    for (let gx = centerX; gx <= bounds.x + bounds.w; gx += gridSize) {
-      ctx.moveTo(gx, bounds.y);
-      ctx.lineTo(gx, bounds.y + bounds.h);
+    ctx.moveTo(cx, cy - size);
+    ctx.lineTo(cx + size, cy);
+    ctx.lineTo(cx, cy + size);
+    ctx.lineTo(cx - size, cy);
+    ctx.closePath();
+  }
+
+  function drawSymmetricalGrid(m, palette) {
+    const gridSize = Math.max(24, Math.min(46, Math.round(Math.min(m.halfW, m.h) / 7)));
+
+    // Subtle major/minor grid radiating symmetrically outward from centerX, centerY
+    ctx.lineWidth = 1;
+    let step = 0;
+    for (let offset = gridSize; offset < m.halfW; offset += gridSize) {
+      step += 1;
+      ctx.strokeStyle = step % 2 === 0 ? palette.gridMajor : palette.grid;
+      ctx.beginPath();
+      // Left vertical
+      ctx.moveTo(m.centerX - offset, m.y);
+      ctx.lineTo(m.centerX - offset, m.y + m.h);
+      // Right mirrored vertical
+      ctx.moveTo(m.centerX + offset, m.y);
+      ctx.lineTo(m.centerX + offset, m.y + m.h);
+      ctx.stroke();
     }
-    for (let gx = centerX - gridSize; gx >= bounds.x; gx -= gridSize) {
-      ctx.moveTo(gx, bounds.y);
-      ctx.lineTo(gx, bounds.y + bounds.h);
-    }
-    for (let gy = bounds.y + bounds.h / 2; gy <= bounds.y + bounds.h; gy += gridSize) {
-      ctx.moveTo(bounds.x, gy);
-      ctx.lineTo(bounds.x + bounds.w, gy);
-    }
-    for (let gy = bounds.y + bounds.h / 2 - gridSize; gy >= bounds.y; gy -= gridSize) {
-      ctx.moveTo(bounds.x, gy);
-      ctx.lineTo(bounds.x + bounds.w, gy);
-    }
+
+    // Center horizontal axis line
+    ctx.strokeStyle = palette.gridMajor;
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.centerY);
+    ctx.lineTo(m.x + m.w, m.centerY);
     ctx.stroke();
 
-    // Subtle zone labels
-    const labelFontSize = Math.max(10, Math.min(12, Math.round(bounds.w * 0.018)));
-    ctx.font = `600 ${labelFontSize}px system-ui, -apple-system, sans-serif`;
-    ctx.fillStyle = palette.label;
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
-    ctx.fillText("PLAY AREA", bounds.x + 14, bounds.y + 12);
-    ctx.textAlign = "right";
-    ctx.fillText("MIRROR ZONE", bounds.x + bounds.w - 14, bounds.y + 12);
+    step = 0;
+    for (let offset = gridSize; offset < m.h / 2; offset += gridSize) {
+      step += 1;
+      ctx.strokeStyle = step % 2 === 0 ? palette.gridMajor : palette.grid;
+      ctx.beginPath();
+      ctx.moveTo(m.x, m.centerY - offset);
+      ctx.lineTo(m.x + m.w, m.centerY - offset);
+      ctx.moveTo(m.x, m.centerY + offset);
+      ctx.lineTo(m.x + m.w, m.centerY + offset);
+      ctx.stroke();
+    }
+  }
 
-    // Symmetry axis line
+  function traceMirroredPolyline(m, mirrored) {
+    ctx.beginPath();
+    MIRROR_PATH_NODES.forEach((node, idx) => {
+      const p = normToPrimaryPx(node.nx, node.ny, m);
+      const px = mirrored ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
+      if (idx === 0) ctx.moveTo(px, p.y);
+      else ctx.lineTo(px, p.y);
+    });
+  }
+
+  function drawMirroredPaths(m, palette) {
+    const laneWidth = getLaneWidth(m);
+    const dashOffset = -state.time * 26;
+
+    [false, true].forEach((isMirror) => {
+      const bedColor = isMirror ? palette.pathBedRight : palette.pathBedLeft;
+      const edgeColor = isMirror ? palette.pathEdgeRight : palette.pathEdgeLeft;
+      const coreColor = isMirror ? palette.secondary : palette.primary;
+      const softGlow = isMirror ? palette.secondarySoft : palette.primarySoft;
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // 1. Soft outer architectural halo
+      traceMirroredPolyline(m, isMirror);
+      ctx.strokeStyle = softGlow;
+      ctx.lineWidth = laneWidth + 14;
+      ctx.stroke();
+
+      // 2. Outer lane edge border
+      traceMirroredPolyline(m, isMirror);
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = laneWidth + 2;
+      ctx.stroke();
+
+      // 3. Recessed corridor bed
+      traceMirroredPolyline(m, isMirror);
+      ctx.strokeStyle = bedColor;
+      ctx.lineWidth = laneWidth - 3;
+      ctx.stroke();
+
+      // 4. Inner crisp dashed centerline flowing from Start → Goal
+      ctx.setLineDash([7, 9]);
+      ctx.lineDashOffset = dashOffset;
+      traceMirroredPolyline(m, isMirror);
+      ctx.strokeStyle = coreColor;
+      ctx.globalAlpha = state.player.onPath ? 0.72 : 0.45;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. Waypoint checkpoints, Start Gate, and Goal Portal
+      MIRROR_PATH_NODES.forEach((node) => {
+        const p = normToPrimaryPx(node.nx, node.ny, m);
+        const cx = isMirror ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
+        const cy = p.y;
+
+        if (node.kind === "start") {
+          const sr = Math.max(11, laneWidth * 0.44);
+          ctx.beginPath();
+          ctx.arc(cx, cy, sr, 0, Math.PI * 2);
+          ctx.fillStyle = softGlow;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = coreColor;
+          ctx.stroke();
+
+          drawDiamond(cx, cy, sr * 0.42);
+          ctx.fillStyle = coreColor;
+          ctx.fill();
+
+          ctx.font = `700 ${Math.max(8, Math.min(10, Math.round(m.w * 0.012)))}px system-ui, sans-serif`;
+          ctx.fillStyle = isMirror ? palette.labelRight : palette.labelLeft;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText("START", cx, cy + sr + 5);
+        } else if (node.kind === "goal") {
+          const pulse = 1 + Math.sin(state.pulsePhase) * 0.1;
+          const gr = Math.max(12, laneWidth * 0.48);
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, gr * 1.25 * pulse, 0, Math.PI * 2);
+          ctx.fillStyle = palette.goalSoft;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+          ctx.strokeStyle = palette.goalAccent;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, gr * 0.48, 0, Math.PI * 2);
+          ctx.fillStyle = palette.goalAccent;
+          ctx.fill();
+
+          ctx.font = `700 ${Math.max(8, Math.min(10, Math.round(m.w * 0.012)))}px system-ui, sans-serif`;
+          ctx.fillStyle = palette.goalAccent;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText("GOAL", cx, cy - gr - 5);
+        } else if (node.kind === "checkpoint") {
+          const cr = Math.max(6, laneWidth * 0.24);
+          ctx.beginPath();
+          ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+          ctx.fillStyle = palette.fieldBase;
+          ctx.fill();
+          ctx.strokeStyle = coreColor;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, cr * 0.36, 0, Math.PI * 2);
+          ctx.fillStyle = coreColor;
+          ctx.fill();
+        }
+      });
+    });
+  }
+
+  function drawCenterDivider(m, palette, primaryY) {
+    // Luminous outer axis ribbon
+    const ribbonW = Math.max(12, Math.min(24, m.w * 0.025));
+    const grad = ctx.createLinearGradient(m.centerX - ribbonW, 0, m.centerX + ribbonW, 0);
+    grad.addColorStop(0, "transparent");
+    grad.addColorStop(0.5, palette.mirrorGlow);
+    grad.addColorStop(1, "transparent");
+    ctx.fillStyle = grad;
+    ctx.fillRect(m.centerX - ribbonW, m.y, ribbonW * 2, m.h);
+
+    // Subtle solid hairline core
     ctx.save();
+    ctx.strokeStyle = palette.mirrorGlow;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(m.centerX, m.y);
+    ctx.lineTo(m.centerX, m.y + m.h);
+    ctx.stroke();
+
+    // Crisp dashed dividing line
     ctx.strokeStyle = palette.mirrorLine;
     ctx.lineWidth = 2;
-    ctx.setLineDash([7, 7]);
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -state.time * 14;
     ctx.beginPath();
-    ctx.moveTo(centerX, bounds.y);
-    ctx.lineTo(centerX, bounds.y + bounds.h);
+    ctx.moveTo(m.centerX, m.y);
+    ctx.lineTo(m.centerX, m.y + m.h);
     ctx.stroke();
     ctx.restore();
 
-    // Subtle motion trails
-    if (state.trail.length > 1) {
-      const halfW = bounds.w / 2;
-      const margin = state.player.radius + 6;
-      const usableW = Math.max(1, halfW - margin * 2);
-      const usableH = Math.max(1, bounds.h - margin * 2);
+    // Symmetric traveling shimmer beads moving away from centerY
+    const cycle = (state.time * 0.28) % 1;
+    const beadOffset = cycle * (m.h / 2 - 14);
+    [m.centerY - beadOffset, m.centerY + beadOffset].forEach((by) => {
+      drawDiamond(m.centerX, by, 3.5);
+      ctx.fillStyle = palette.mirrorCore;
+      ctx.fill();
+    });
 
-      // Left trail
-      ctx.beginPath();
-      state.trail.forEach((pt, idx) => {
-        const tx = bounds.x + margin + pt.nx * usableW;
-        const ty = bounds.y + margin + pt.ny * usableH;
-        if (idx === 0) ctx.moveTo(tx, ty);
-        else ctx.lineTo(tx, ty);
-      });
-      ctx.strokeStyle = palette.primaryGlow;
-      ctx.lineWidth = Math.max(3, state.player.radius * 0.45);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.stroke();
-
-      // Right mirrored trail
-      ctx.beginPath();
-      state.trail.forEach((pt, idx) => {
-        const tx = bounds.x + margin + pt.nx * usableW;
-        const mx = centerX + (centerX - tx);
-        const ty = bounds.y + margin + pt.ny * usableH;
-        if (idx === 0) ctx.moveTo(mx, ty);
-        else ctx.lineTo(mx, ty);
-      });
-      ctx.strokeStyle = palette.secondaryGlow;
-      ctx.lineWidth = Math.max(3, state.player.radius * 0.45);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.stroke();
-    }
-
-    // Draw mirrored connector and player markers
-    const { primaryX, primaryY, mirrorX, mirrorY } = getMarkerPositions();
-    const r = state.player.radius;
-    const pulse = 1 + Math.sin(state.pulsePhase) * 0.14;
-
-    // Horizontal symmetry link
-    ctx.save();
-    ctx.strokeStyle = palette.grid;
+    // Center axis hub ornament
+    drawDiamond(m.centerX, m.centerY, 5.5);
+    ctx.fillStyle = palette.fieldBase;
+    ctx.fill();
+    ctx.strokeStyle = palette.mirrorLine;
     ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Top & bottom anchor diamonds pinned cleanly to the dividing line
+    [m.y, m.y + m.h].forEach((ay) => {
+      drawDiamond(m.centerX, ay, 6);
+      ctx.fillStyle = palette.mirrorLine;
+      ctx.fill();
+      drawDiamond(m.centerX, ay, 2.5);
+      ctx.fillStyle = palette.mirrorCore;
+      ctx.fill();
+    });
+
+    // Live reflection node tracking player Y coordinate along the mirror axis
+    drawDiamond(m.centerX, primaryY, 6);
+    ctx.fillStyle = palette.fieldBase;
+    ctx.fill();
+    ctx.strokeStyle = state.player.atGoal ? palette.goalAccent : palette.mirrorLine;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    drawDiamond(m.centerX, primaryY, 2.6);
+    ctx.fillStyle = state.player.atGoal ? palette.goalAccent : palette.mirrorCore;
+    ctx.fill();
+  }
+
+  function drawTrails(m, palette) {
+    if (state.trail.length < 2) return;
+
+    [false, true].forEach((isMirror) => {
+      ctx.save();
+      ctx.beginPath();
+      state.trail.forEach((pt, idx) => {
+        const p = normToPrimaryPx(pt.nx, pt.ny, m);
+        const tx = isMirror ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
+        if (idx === 0) ctx.moveTo(tx, p.y);
+        else ctx.lineTo(tx, p.y);
+      });
+      ctx.strokeStyle = isMirror ? palette.secondaryGlow : palette.primaryGlow;
+      ctx.lineWidth = Math.max(3, state.player.radius * 0.42);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawPlayerMarker(cx, cy, r, angle, color, glowColor, palette, isMirror) {
+    const pulse = 1 + Math.sin(state.pulsePhase) * 0.12;
+    const rot = isMirror ? -state.time * 1.4 : state.time * 1.4;
+    const facing = isMirror ? Math.PI - angle : angle;
+
+    // 1. Soft aura glow
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.85 * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = state.player.atGoal ? palette.goalSoft : glowColor;
+    ctx.fill();
+
+    // 2. Rotating dual reticle arcs around marker
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.strokeStyle = state.player.atGoal ? palette.goalAccent : color;
+    ctx.lineWidth = 1.75;
+    ctx.globalAlpha = 0.78;
+    const ringR = r * 1.42;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, -0.55, 0.55);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, Math.PI - 0.55, Math.PI + 0.55);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Directional facing chevron indicating mirrored heading
+    const tipDist = r * 1.55;
+    const tipX = cx + Math.cos(facing) * tipDist;
+    const tipY = cy + Math.sin(facing) * tipDist;
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(
+      cx + Math.cos(facing + 0.36) * (r * 1.05),
+      cy + Math.sin(facing + 0.36) * (r * 1.05)
+    );
+    ctx.lineTo(
+      cx + Math.cos(facing - 0.36) * (r * 1.05),
+      cy + Math.sin(facing - 0.36) * (r * 1.05)
+    );
+    ctx.closePath();
+    ctx.fillStyle = state.player.atGoal ? palette.goalAccent : color;
+    ctx.fill();
+
+    // 4. Primary marker shell
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = state.player.atGoal ? palette.goalAccent : color;
+    ctx.fill();
+
+    // 5. Crisp geometric inner diamond core
+    drawDiamond(cx, cy, r * 0.46);
+    ctx.fillStyle = palette.markerCore;
+    ctx.fill();
+  }
+
+  function drawFrameAndTicks(m, palette, cornerRadius) {
+    // Split-colored symmetrical play-area border (cyan left, indigo right)
+    const borderGrad = ctx.createLinearGradient(m.x, 0, m.x + m.w, 0);
+    borderGrad.addColorStop(0, palette.border);
+    borderGrad.addColorStop(0.5, palette.mirrorLine);
+    borderGrad.addColorStop(1, palette.borderMirror);
+
+    drawRoundedRect(m.x, m.y, m.w, m.h, cornerRadius);
+    ctx.strokeStyle = borderGrad;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Symmetric scale notches along top and bottom edges
+    const tickSpacing = Math.max(24, Math.min(48, Math.round(m.halfW / 7)));
+    ctx.strokeStyle = palette.tick;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let offset = tickSpacing; offset < m.halfW - 22; offset += tickSpacing) {
+      const len = offset % (tickSpacing * 2) === 0 ? 7 : 4;
+      // Top
+      ctx.moveTo(m.centerX - offset, m.y);
+      ctx.lineTo(m.centerX - offset, m.y + len);
+      ctx.moveTo(m.centerX + offset, m.y);
+      ctx.lineTo(m.centerX + offset, m.y + len);
+      // Bottom
+      ctx.moveTo(m.centerX - offset, m.y + m.h);
+      ctx.lineTo(m.centerX - offset, m.y + m.h - len);
+      ctx.moveTo(m.centerX + offset, m.y + m.h);
+      ctx.lineTo(m.centerX + offset, m.y + m.h - len);
+    }
+    ctx.stroke();
+
+    // Symmetrical corner brackets (cyan left, indigo right)
+    const tick = Math.max(12, Math.min(20, Math.min(m.w, m.h) * 0.048));
+    ctx.lineWidth = 2.75;
+    ctx.lineCap = "round";
+
+    ctx.strokeStyle = palette.cornerLeft;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(m.x + tick, m.y);
+    ctx.lineTo(m.x, m.y);
+    ctx.lineTo(m.x, m.y + tick);
+    // Bottom-left
+    ctx.moveTo(m.x, m.y + m.h - tick);
+    ctx.lineTo(m.x, m.y + m.h);
+    ctx.lineTo(m.x + tick, m.y + m.h);
+    ctx.stroke();
+
+    ctx.strokeStyle = palette.cornerRight;
+    ctx.beginPath();
+    // Top-right
+    ctx.moveTo(m.x + m.w - tick, m.y);
+    ctx.lineTo(m.x + m.w, m.y);
+    ctx.lineTo(m.x + m.w, m.y + tick);
+    // Bottom-right
+    ctx.moveTo(m.x + m.w, m.y + m.h - tick);
+    ctx.lineTo(m.x + m.w, m.y + m.h);
+    ctx.lineTo(m.x + m.w - tick, m.y + m.h);
+    ctx.stroke();
+  }
+
+  function render() {
+    const { width, height } = state;
+    if (!width || !height) return;
+
+    const m = getHalfMetrics();
+    const palette = getPalette();
+    const cornerRadius = Math.max(10, Math.min(18, m.w * 0.018));
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Outer frame background
+    ctx.fillStyle = palette.canvasBg;
+    ctx.fillRect(0, 0, width, height);
+
+    // Play area clipped interior
+    ctx.save();
+    drawRoundedRect(m.x, m.y, m.w, m.h, cornerRadius);
+    ctx.clip();
+
+    // Base fill
+    ctx.fillStyle = palette.fieldBase;
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+
+    // Distinct subtle left/right realm washes for instant visual clarity
+    ctx.fillStyle = palette.fieldLeft;
+    ctx.fillRect(m.x, m.y, m.halfW, m.h);
+    ctx.fillStyle = palette.fieldRight;
+    ctx.fillRect(m.centerX, m.y, m.halfW, m.h);
+
+    // Symmetrical centered grid
+    drawSymmetricalGrid(m, palette);
+
+    // Original realm labels (clean, minimal, non-intrusive)
+    const labelFontSize = Math.max(9, Math.min(11, Math.round(m.w * 0.014)));
+    ctx.font = `700 ${labelFontSize}px system-ui, -apple-system, sans-serif`;
+    ctx.textBaseline = "top";
+    ctx.fillStyle = palette.labelLeft;
+    ctx.textAlign = "left";
+    ctx.fillText("ORIGIN · L", m.x + 14, m.y + 12);
+
+    ctx.fillStyle = palette.labelRight;
+    ctx.textAlign = "right";
+    ctx.fillText("MIRROR · R", m.x + m.w - 14, m.y + 12);
+
+    ctx.textBaseline = "bottom";
+    ctx.textAlign = "center";
+    ctx.fillStyle = palette.labelMuted;
+    ctx.fillText("AXIS", m.centerX, m.y + m.h - 10);
+
+    // Structured mirrored corridor paths
+    drawMirroredPaths(m, palette);
+
+    // Motion trails
+    drawTrails(m, palette);
+
+    // Live tether bridge connecting Player ↔ Mirror through center divider
+    const { primaryX, primaryY, mirrorX, mirrorY } = getMarkerPositions();
+    const tetherGrad = ctx.createLinearGradient(primaryX, primaryY, mirrorX, mirrorY);
+    tetherGrad.addColorStop(0, palette.primary);
+    tetherGrad.addColorStop(0.5, palette.mirrorLine);
+    tetherGrad.addColorStop(1, palette.secondary);
+
+    ctx.save();
+    ctx.strokeStyle = tetherGrad;
+    ctx.globalAlpha = 0.36;
+    ctx.lineWidth = 1.75;
     ctx.setLineDash([4, 6]);
     ctx.beginPath();
     ctx.moveTo(primaryX, primaryY);
@@ -382,69 +850,35 @@
     ctx.stroke();
     ctx.restore();
 
-    // Primary marker glow & node
-    ctx.beginPath();
-    ctx.arc(primaryX, primaryY, r * 1.75 * pulse, 0, Math.PI * 2);
-    ctx.fillStyle = palette.primaryGlow;
-    ctx.fill();
+    // Luminous center dividing line + dynamic reflection node
+    drawCenterDivider(m, palette, primaryY);
 
-    ctx.beginPath();
-    ctx.arc(primaryX, primaryY, r, 0, Math.PI * 2);
-    ctx.fillStyle = palette.primary;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(primaryX, primaryY, r * 0.38, 0, Math.PI * 2);
-    ctx.fillStyle = palette.markerCore;
-    ctx.fill();
-
-    // Mirrored marker glow & node
-    ctx.beginPath();
-    ctx.arc(mirrorX, mirrorY, r * 1.75 * pulse, 0, Math.PI * 2);
-    ctx.fillStyle = palette.secondaryGlow;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(mirrorX, mirrorY, r, 0, Math.PI * 2);
-    ctx.fillStyle = palette.secondary;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(mirrorX, mirrorY, r * 0.38, 0, Math.PI * 2);
-    ctx.fillStyle = palette.markerCore;
-    ctx.fill();
+    // Twin player markers (primary left, exact mirror reflection right)
+    drawPlayerMarker(
+      primaryX,
+      primaryY,
+      state.player.radius,
+      state.player.angle,
+      palette.primary,
+      palette.primaryGlow,
+      palette,
+      false
+    );
+    drawPlayerMarker(
+      mirrorX,
+      mirrorY,
+      state.player.radius,
+      state.player.angle,
+      palette.secondary,
+      palette.secondaryGlow,
+      palette,
+      true
+    );
 
     ctx.restore();
 
-    // Play area outer frame border
-    drawRoundedRect(bounds.x, bounds.y, bounds.w, bounds.h, cornerRadius);
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Crisp corner guide ticks
-    const tick = Math.max(10, Math.min(18, Math.min(bounds.w, bounds.h) * 0.045));
-    ctx.strokeStyle = palette.corner;
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    // Top-left
-    ctx.moveTo(bounds.x + tick, bounds.y);
-    ctx.lineTo(bounds.x, bounds.y);
-    ctx.lineTo(bounds.x, bounds.y + tick);
-    // Top-right
-    ctx.moveTo(bounds.x + bounds.w - tick, bounds.y);
-    ctx.lineTo(bounds.x + bounds.w, bounds.y);
-    ctx.lineTo(bounds.x + bounds.w, bounds.y + tick);
-    // Bottom-left
-    ctx.moveTo(bounds.x, bounds.y + bounds.h - tick);
-    ctx.lineTo(bounds.x, bounds.y + bounds.h);
-    ctx.lineTo(bounds.x + tick, bounds.y + bounds.h);
-    // Bottom-right
-    ctx.moveTo(bounds.x + bounds.w, bounds.y + bounds.h - tick);
-    ctx.lineTo(bounds.x + bounds.w, bounds.y + bounds.h);
-    ctx.lineTo(bounds.x + bounds.w - tick, bounds.y + bounds.h);
-    ctx.stroke();
+    // Outer frame border, scale ticks, and bracket corners
+    drawFrameAndTicks(m, palette, cornerRadius);
   }
 
   function loop(timestamp) {
@@ -459,6 +893,7 @@
 
   function startOrResume() {
     state.mode = "playing";
+    evaluatePathStatus();
     updateHud();
   }
 
@@ -476,17 +911,19 @@
   }
 
   function resetPlayArea() {
-    state.player.nx = 0.5;
-    state.player.ny = 0.5;
+    state.player.nx = START_NODE.nx;
+    state.player.ny = START_NODE.ny;
+    state.player.angle = -Math.PI / 2;
     state.trail = [];
     state.activeKeys.clear();
     state.activeDirs.clear();
     state.mode = "playing";
+    evaluatePathStatus();
     updateHud();
     render();
   }
 
-  // Event bindings
+  // Event bindings (preserved from Phase 2)
   if (themeToggle) {
     themeToggle.addEventListener("click", () => {
       const current = root.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -536,7 +973,7 @@
     state.pointerActive = false;
   });
 
-  // Pointer drag / tap support inside canvas
+  // Pointer drag / tap support inside either half of the canvas
   canvas.addEventListener("pointerdown", (event) => {
     if (state.mode !== "playing") return;
     state.pointerActive = true;
@@ -587,6 +1024,7 @@
 
   initTheme();
   resizeCanvas();
+  evaluatePathStatus();
   updateHud();
   window.requestAnimationFrame(loop);
 })();

@@ -1,4 +1,4 @@
-/* MirrorPath — Phase 2 Responsive Game Screen Styles */
+/* MirrorPath — Phase 2 & 3 Responsive Game Screen & Arena Design Styles */
 
 .game-page {
   height: 100vh;
@@ -105,6 +105,10 @@
   color: var(--accent);
 }
 
+.hud-sync {
+  color: var(--accent-secondary);
+}
+
 /* Main Play Area */
 .game-main {
   flex: 1 1 auto;
@@ -117,19 +121,33 @@
 
 .playarea-shell {
   position: relative;
-  width: min(100%, 1280px);
+  width: min(100%, 1320px);
   height: 100%;
   min-height: 0;
-  border-radius: calc(var(--radius) + 4px);
-  border: 1.5px solid color-mix(in srgb, var(--accent) 40%, var(--border));
-  background: color-mix(in srgb, var(--bg-alt) 92%, var(--surface-solid));
+  border-radius: calc(var(--radius) + 6px);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 4%, var(--bg-alt)) 0%,
+      var(--bg-alt) 50%,
+      color-mix(in srgb, var(--accent-secondary) 4%, var(--bg-alt)) 100%
+    );
   box-shadow:
     var(--shadow),
-    0 0 0 1px color-mix(in srgb, var(--accent-secondary) 12%, transparent) inset;
+    0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent) inset,
+    0 0 36px -14px color-mix(in srgb, var(--accent) 28%, transparent);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+[data-theme="light"] .playarea-shell {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  box-shadow:
+    0 20px 44px rgba(15, 23, 42, 0.1),
+    0 0 0 1px rgba(2, 132, 199, 0.08) inset;
 }
 
 .game-canvas {
@@ -161,13 +179,15 @@
 }
 
 .overlay-card {
-  width: min(100%, 420px);
+  width: min(100%, 440px);
   text-align: center;
   padding: clamp(1.25rem, 4vw, 2rem);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
   background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
-  box-shadow: var(--shadow);
+  box-shadow:
+    var(--shadow),
+    0 0 0 1px color-mix(in srgb, var(--accent-secondary) 10%, transparent) inset;
 }
 
 .overlay-badge {

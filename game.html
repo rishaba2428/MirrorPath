@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="MirrorPath responsive game screen and canvas play area for desktop and mobile." />
-  <title>MirrorPath — Game Screen</title>
+  <meta name="description" content="MirrorPath Phase 3 — Symmetrical play area, center dividing line, mirrored paths, and twin player markers." />
+  <title>MirrorPath — Game Design</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/game.css" />
@@ -25,11 +25,15 @@
       <div class="hud-stats" role="status" aria-live="polite">
         <div class="hud-chip hud-chip-phase">
           <span class="hud-label">Phase</span>
-          <span class="hud-value">2</span>
+          <span class="hud-value">3</span>
         </div>
         <div class="hud-chip">
           <span class="hud-label">State</span>
           <span class="hud-value hud-state" id="hudState">Ready</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Path</span>
+          <span class="hud-value hud-sync" id="hudPathSync">On Start</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Area</span>
@@ -76,11 +80,11 @@
 
       <div class="playarea-overlay" id="playareaOverlay">
         <div class="overlay-card">
-          <span class="badge overlay-badge" id="overlayBadge">Phase 2 · Play Area</span>
-          <h1 class="overlay-title" id="overlayTitle">MirrorPath Canvas</h1>
+          <span class="badge overlay-badge" id="overlayBadge">Phase 3 · Game Design</span>
+          <h1 class="overlay-title" id="overlayTitle">MirrorPath Arena</h1>
           <p class="overlay-text" id="overlayText">
-            Responsive mirror play area ready for desktop and mobile. Press Start to test
-            movement and symmetry bounds.
+            Symmetrical dual-realm play area with mirrored paths, luminous center dividing line,
+            and twin player markers. Press Start to explore the mirrored route.
           </p>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Start</button>

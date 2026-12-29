@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="MirrorPath Phase 5 — Interactive laser emitter with visible mirrored laser beam that starts the puzzle." />
-  <title>MirrorPath — Laser Source</title>
+  <meta name="description" content="MirrorPath Phase 6 — Rotatable mirrored optical reflectors inside the puzzle arena." />
+  <title>MirrorPath — Mirrors</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/game.css" />
@@ -26,7 +26,7 @@
       <div class="hud-stats" role="status" aria-live="polite">
         <div class="hud-chip hud-chip-phase">
           <span class="hud-label">Phase</span>
-          <span class="hud-value">5</span>
+          <span class="hud-value">6</span>
         </div>
         <div class="hud-chip">
           <span class="hud-label">State</span>
@@ -35,6 +35,10 @@
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Laser</span>
           <span class="hud-value hud-laser" id="hudLaser">Standby</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Mirror</span>
+          <span class="hud-value hud-mirror" id="hudMirror">M1 · 45°</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Char</span>
@@ -159,11 +163,11 @@
 
       <div class="playarea-overlay" id="playareaOverlay">
         <div class="overlay-card">
-          <span class="badge overlay-badge" id="overlayBadge">Phase 5 · Laser Source</span>
-          <h1 class="overlay-title" id="overlayTitle">Activate Laser Source</h1>
+          <span class="badge overlay-badge" id="overlayBadge">Phase 6 · Mirror Creation</span>
+          <h1 class="overlay-title" id="overlayTitle">Align the Mirrors</h1>
           <p class="overlay-text" id="overlayText">
-            Fire the twin laser emitters to ignite the visible beam across the mirrored path and
-            start the puzzle.
+            Fire the twin laser emitters and click or tap any mirror to rotate it symmetrically
+            inside the arena.
           </p>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Fire Laser &amp; Start</button>
@@ -175,15 +179,15 @@
 
   <footer class="game-controls" aria-label="Game controls">
     <div class="controls-desktop-hint">
-      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Move</span>
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
       <span class="hint-sep" aria-hidden="true">·</span>
       <span><kbd>L</kbd> Laser</span>
       <span class="hint-sep" aria-hidden="true">·</span>
-      <span><kbd>Space</kbd> Start / Pause</span>
+      <span>Click mirror (+45°) / <kbd>Q</kbd><kbd>E</kbd> (±15°)</span>
+      <span class="hint-sep" aria-hidden="true">·</span>
+      <span><kbd>Tab</kbd> Next Mirror</span>
       <span class="hint-sep" aria-hidden="true">·</span>
       <span><kbd>R</kbd> Reset</span>
-      <span class="hint-sep" aria-hidden="true">·</span>
-      <span>Click emitter or drag inside play area</span>
     </div>
 
     <div class="controls-mobile" id="mobileControls" aria-label="Touch directional controls">

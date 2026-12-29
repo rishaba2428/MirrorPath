@@ -22,6 +22,7 @@
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
   const hudLaser = document.getElementById("hudLaser");
+  const hudMirror = document.getElementById("hudMirror");
   const hudMotion = document.getElementById("hudMotion");
   const hudPathSync = document.getElementById("hudPathSync");
   const hudDimensions = document.getElementById("hudDimensions");
@@ -40,8 +41,35 @@
     { nx: 0.72, ny: 0.42, kind: "bend" },
     { nx: 0.30, ny: 0.42, kind: "checkpoint" },
     { nx: 0.30, ny: 0.24, kind: "bend" },
-    { nx: 0.66, ny: 0.16, kind: "goal" },
+    { nx: 0.66, ny: 0.24, kind: "goal" },
   ];
+
+  // Phase 6 — Rotatable optical mirror objects placed at each route bend.
+  // Angles use math-intuitive degrees (+45 = "/", -45 = "\\", 0 = "—", 90 = "|").
+  // Right-realm twin mirrors automatically reflect position & negate angle.
+  const DEFAULT_MIRRORS = [
+    { id: "M1", nx: 0.24, ny: 0.64, angleDeg: 45 },
+    { id: "M2", nx: 0.72, ny: 0.64, angleDeg: 45 },
+    { id: "M3", nx: 0.72, ny: 0.42, angleDeg: -45 },
+    { id: "M4", nx: 0.30, ny: 0.42, angleDeg: -45 },
+    { id: "M5", nx: 0.30, ny: 0.24, angleDeg: 45 },
+  ];
+
+  function createInitialMirrors() {
+    return DEFAULT_MIRRORS.map((m) => ({
+      id: m.id,
+      nx: m.nx,
+      ny: m.ny,
+      angleDeg: m.angleDeg,
+      targetAngleDeg: m.angleDeg,
+    }));
+  }
+
+  function normalizeAngleDeg(deg) {
+    let a = ((deg + 90) % 180 + 180) % 180 - 90;
+    if (Math.abs(a + 90) < 0.001) a = 90;
+    return Math.round(a * 100) / 100;
+  }
 
   const START_NODE = MIRROR_PATH_NODES[0];
   const GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
@@ -71,6 +99,9 @@
       hitGoal: false,
       hoveringEmitter: false,
     },
+    mirrors: createInitialMirrors(),
+    selectedMirrorIndex: 0,
+    hoveredMirrorIndex: -1,
     trail: [],
     activeKeys: new Set(),
     activeDirs: new Set(),
@@ -121,6 +152,10 @@
           laserMid: "rgba(244, 63, 94, 0.65)",
           laserCore: "#fff1f2",
           laserSpark: "#fb7185",
+          mirrorHousing: "#334155",
+          mirrorGlass: "#bae6fd",
+          mirrorSheen: "#ffffff",
+          mirrorSelected: "#f59e0b",
         }
       : {
           canvasBg: "#070c18",
@@ -153,6 +188,17 @@
           cornerLeft: "#38bdf8",
           cornerRight: "#818cf8",
           tick: "rgba(148, 163, 184, 0.24)",
+          emitterBody: "#1e293b",
+          emitterTrim: "#64748b",
+          emitterIdle: "#f59e0b",
+          laserOuter: "rgba(244, 63, 94, 0.28)",
+          laserMid: "rgba(251, 113, 133, 0.78)",
+          laserCore: "#fff1f2",
+          laserSpark: "#fda4af",
+          mirrorHousing: "#1e293b",
+          mirrorGlass: "#7dd3fc",
+          mirrorSheen: "#f8fafc",
+          mirrorSelected: "#fbbf24",
         };
   }
 
@@ -244,6 +290,12 @@
       hudMotion.textContent = state.player.isMoving ? "Moving" : "Idle";
     }
 
+    if (hudMirror && state.mirrors[state.selectedMirrorIndex]) {
+      const mObj = state.mirrors[state.selectedMirrorIndex];
+      const shownAngle = Math.round(normalizeAngleDeg(mObj.angleDeg));
+      hudMirror.textContent = `${mObj.id} · ${shownAngle}°`;
+    }
+
     if (hudLaser) {
       if (state.laser.active) {
         hudLaser.textContent = state.laser.hitGoal ? "Linked" : "Firing";
@@ -303,11 +355,11 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 5 · Laser Source";
-      if (overlayTitle) overlayTitle.textContent = "Activate Laser Source";
+      if (overlayBadge) overlayBadge.textContent = "Phase 6 · Mirror Creation";
+      if (overlayTitle) overlayTitle.textContent = "Align the Mirrors";
       if (overlayText) {
         overlayText.textContent =
-          "Fire the twin laser emitters to ignite the visible beam across the mirrored path and start the puzzle.";
+          "Fire the twin laser emitters and click or tap any mirror to rotate it symmetrically inside the arena.";
       }
       if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
@@ -531,6 +583,146 @@
       const px = mirrored ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
       if (idx === 0) ctx.moveTo(px, p.y);
       else ctx.lineTo(px, p.y);
+    });
+  }
+
+  // Phase 6 — Rotatable mirror geometry & interaction helpers
+  function getMirrorGeometry(mirrorObj, m, isMirrorRealm = false) {
+    const p = normToPrimaryPx(mirrorObj.nx, mirrorObj.ny, m);
+    const cx = isMirrorRealm ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
+    const cy = p.y;
+    const effectiveAngleDeg = isMirrorRealm ? -mirrorObj.angleDeg : mirrorObj.angleDeg;
+    const rad = (-effectiveAngleDeg * Math.PI) / 180;
+    const halfLen = Math.max(18, Math.min(28, getLaneWidth(m) * 0.72));
+    const tx = Math.cos(rad);
+    const ty = Math.sin(rad);
+    return {
+      cx,
+      cy,
+      halfLen,
+      angleDeg: effectiveAngleDeg,
+      rad,
+      ax: cx - tx * halfLen,
+      ay: cy - ty * halfLen,
+      bx: cx + tx * halfLen,
+      by: cy + ty * halfLen,
+      tx,
+      ty,
+      hitRadius: Math.max(22, halfLen + 6),
+    };
+  }
+
+  function findMirrorAtPoint(px, py, m) {
+    for (let i = 0; i < state.mirrors.length; i++) {
+      const leftG = getMirrorGeometry(state.mirrors[i], m, false);
+      if (Math.hypot(px - leftG.cx, py - leftG.cy) <= leftG.hitRadius) return i;
+      const rightG = getMirrorGeometry(state.mirrors[i], m, true);
+      if (Math.hypot(px - rightG.cx, py - rightG.cy) <= rightG.hitRadius) return i;
+    }
+    return -1;
+  }
+
+  function rotateMirror(index, deltaDeg) {
+    const mirror = state.mirrors[index];
+    if (!mirror) return;
+    state.selectedMirrorIndex = index;
+    mirror.angleDeg = normalizeAngleDeg(mirror.angleDeg + deltaDeg);
+    mirror.targetAngleDeg = mirror.angleDeg;
+    if (state.laser.active) {
+      state.laser.progress = 1; // Instant responsive update when tuning angles
+    }
+    updateHud();
+    render();
+  }
+
+  function drawMirrors(m, palette) {
+    state.mirrors.forEach((mirrorObj, idx) => {
+      const isSelected = idx === state.selectedMirrorIndex;
+      const isHovered = idx === state.hoveredMirrorIndex;
+
+      [false, true].forEach((isMirrorRealm) => {
+        const g = getMirrorGeometry(mirrorObj, m, isMirrorRealm);
+        const accent = isSelected
+          ? palette.mirrorSelected
+          : isMirrorRealm
+          ? palette.secondary
+          : palette.primary;
+
+        ctx.save();
+        ctx.translate(g.cx, g.cy);
+
+        // Hover / Selection ring
+        if (isSelected || isHovered) {
+          ctx.beginPath();
+          ctx.arc(0, 0, g.halfLen * 0.92, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = isSelected ? 0.48 : 0.3;
+          ctx.lineWidth = isSelected ? 1.75 : 1.25;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+        }
+
+        // Rotate into mirror local frame
+        ctx.rotate(g.rad);
+
+        const bodyThick = 7.5;
+        // Metallic optical housing
+        drawRoundedRect(-g.halfLen, -bodyThick / 2, g.halfLen * 2, bodyThick, 3.5);
+        ctx.fillStyle = palette.mirrorHousing;
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = isSelected ? 2 : 1.4;
+        ctx.stroke();
+
+        // Double-sided reflective glass strip
+        ctx.beginPath();
+        ctx.moveTo(-g.halfLen + 3, 0);
+        ctx.lineTo(g.halfLen - 3, 0);
+        ctx.strokeStyle = palette.mirrorGlass;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Crisp specular sheen highlight
+        ctx.beginPath();
+        ctx.moveTo(-g.halfLen * 0.65, -0.6);
+        ctx.lineTo(g.halfLen * 0.65, -0.6);
+        ctx.strokeStyle = palette.mirrorSheen;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        // End caps
+        [-g.halfLen, g.halfLen].forEach((ex) => {
+          ctx.beginPath();
+          ctx.arc(ex, 0, 2.4, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+        });
+
+        ctx.restore();
+
+        // Center pivot axle
+        ctx.beginPath();
+        ctx.arc(g.cx, g.cy, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = palette.fieldBase;
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Compact ID / angle tag for selected or hovered mirror
+        if (isSelected || isHovered) {
+          const shownDeg = Math.round(normalizeAngleDeg(g.angleDeg));
+          const fontSize = Math.max(8, Math.min(10, Math.round(m.w * 0.011)));
+          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillStyle = accent;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`${mirrorObj.id} ${shownDeg}°`, g.cx, g.cy - g.halfLen * 0.96 - 2);
+        }
+      });
     });
   }
 
@@ -1179,6 +1371,9 @@
     // Visible mirrored laser beams fired from the bottom laser emitters
     drawLaserBeams(m, palette);
 
+    // Rotatable optical mirror objects mounted at route bends
+    drawMirrors(m, palette);
+
     // Motion trails
     drawTrails(m, palette);
 
@@ -1309,6 +1504,8 @@
     state.laser.active = true;
     state.laser.progress = 0;
     state.laser.hitGoal = false;
+    state.mirrors = createInitialMirrors();
+    state.selectedMirrorIndex = 0;
     state.trail = [];
     state.activeKeys.clear();
     state.activeDirs.clear();
@@ -1361,6 +1558,26 @@
       return;
     }
 
+    if (event.code === "KeyQ" && !event.ctrlKey && !event.metaKey) {
+      rotateMirror(state.selectedMirrorIndex, -15);
+      return;
+    }
+
+    if (event.code === "KeyE" && !event.ctrlKey && !event.metaKey) {
+      rotateMirror(state.selectedMirrorIndex, 15);
+      return;
+    }
+
+    if (event.code === "Tab") {
+      event.preventDefault();
+      state.selectedMirrorIndex =
+        (state.selectedMirrorIndex + (event.shiftKey ? -1 : 1) + state.mirrors.length) %
+        state.mirrors.length;
+      updateHud();
+      render();
+      return;
+    }
+
     state.activeKeys.add(event.code);
   });
 
@@ -1374,13 +1591,21 @@
     state.pointerActive = false;
   });
 
-  // Pointer drag / tap support + direct click-to-toggle on either laser emitter
+  // Pointer drag / tap support + direct clicks on emitters & rotatable mirrors
   canvas.addEventListener("pointerdown", (event) => {
     const rect = canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    if (hitTestEmitter(px, py, getHalfMetrics())) {
+    const m = getHalfMetrics();
+
+    if (hitTestEmitter(px, py, m)) {
       toggleLaser();
+      return;
+    }
+
+    const mirrorIdx = findMirrorAtPoint(px, py, m);
+    if (mirrorIdx !== -1) {
+      rotateMirror(mirrorIdx, event.shiftKey ? -45 : 45);
       return;
     }
 
@@ -1394,8 +1619,11 @@
     const rect = canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    state.laser.hoveringEmitter = hitTestEmitter(px, py, getHalfMetrics());
-    canvas.style.cursor = state.laser.hoveringEmitter ? "pointer" : "crosshair";
+    const m = getHalfMetrics();
+    state.laser.hoveringEmitter = hitTestEmitter(px, py, m);
+    state.hoveredMirrorIndex = findMirrorAtPoint(px, py, m);
+    canvas.style.cursor =
+      state.laser.hoveringEmitter || state.hoveredMirrorIndex !== -1 ? "pointer" : "crosshair";
 
     if (!state.pointerActive || state.mode !== "playing") return;
     movePlayerByPointer(event.clientX, event.clientY);

@@ -109,6 +109,10 @@
   color: var(--accent-secondary);
 }
 
+.hud-motion {
+  color: var(--accent);
+}
+
 /* Main Play Area */
 .game-main {
   flex: 1 1 auto;
@@ -162,6 +166,7 @@
 .playarea-overlay {
   position: absolute;
   inset: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;

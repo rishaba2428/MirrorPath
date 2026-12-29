@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="MirrorPath Phase 3 — Symmetrical play area, center dividing line, mirrored paths, and twin player markers." />
-  <title>MirrorPath — Game Design</title>
+  <meta name="description" content="MirrorPath Phase 4 — Animated player character with idle and movement states placed at the mirrored starting points." />
+  <title>MirrorPath — Player Character</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/game.css" />
+  <link rel="stylesheet" href="css/player.css" />
 </head>
 <body class="game-page">
   <header class="game-header">
@@ -25,11 +26,15 @@
       <div class="hud-stats" role="status" aria-live="polite">
         <div class="hud-chip hud-chip-phase">
           <span class="hud-label">Phase</span>
-          <span class="hud-value">3</span>
+          <span class="hud-value">4</span>
         </div>
         <div class="hud-chip">
           <span class="hud-label">State</span>
           <span class="hud-value hud-state" id="hudState">Ready</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Char</span>
+          <span class="hud-value hud-motion" id="hudMotion">Idle</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Path</span>
@@ -78,13 +83,73 @@
     <section class="playarea-shell" id="playareaShell" aria-label="Game play area">
       <canvas id="gameCanvas" class="game-canvas" aria-label="MirrorPath interactive game canvas"></canvas>
 
+      <div class="player-layer" id="playerLayer" aria-hidden="true">
+        <div
+          class="player-character player-character--primary is-idle"
+          id="playerPrimary"
+          data-role="primary"
+          data-motion="idle"
+        >
+          <div class="char-scaler">
+            <span class="char-aura"></span>
+            <span class="char-shadow"></span>
+            <div class="char-rig">
+              <span class="char-state-dot"></span>
+              <span class="char-plume"></span>
+              <div class="char-head">
+                <div class="char-visor">
+                  <span class="char-eye"></span>
+                  <span class="char-eye"></span>
+                </div>
+              </div>
+              <div class="char-torso">
+                <span class="char-core"></span>
+              </div>
+              <div class="char-feet">
+                <span class="char-foot char-foot--left"></span>
+                <span class="char-foot char-foot--right"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="player-character player-character--mirror is-idle"
+          id="playerMirror"
+          data-role="mirror"
+          data-motion="idle"
+        >
+          <div class="char-scaler">
+            <span class="char-aura"></span>
+            <span class="char-shadow"></span>
+            <div class="char-rig">
+              <span class="char-state-dot"></span>
+              <span class="char-plume"></span>
+              <div class="char-head">
+                <div class="char-visor">
+                  <span class="char-eye"></span>
+                  <span class="char-eye"></span>
+                </div>
+              </div>
+              <div class="char-torso">
+                <span class="char-core"></span>
+              </div>
+              <div class="char-feet">
+                <span class="char-foot char-foot--left"></span>
+                <span class="char-foot char-foot--right"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="playarea-overlay" id="playareaOverlay">
         <div class="overlay-card">
-          <span class="badge overlay-badge" id="overlayBadge">Phase 3 · Game Design</span>
-          <h1 class="overlay-title" id="overlayTitle">MirrorPath Arena</h1>
+          <span class="badge overlay-badge" id="overlayBadge">Phase 4 · Player Character</span>
+          <h1 class="overlay-title" id="overlayTitle">MirrorPath Runner</h1>
           <p class="overlay-text" id="overlayText">
-            Symmetrical dual-realm play area with mirrored paths, luminous center dividing line,
-            and twin player markers. Press Start to explore the mirrored route.
+            Your twin characters stand ready at the mirrored Start gates. Press Start and move
+            to see idle and stride states in sync across both realms.
           </p>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Start</button>

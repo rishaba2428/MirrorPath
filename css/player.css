@@ -1,0 +1,428 @@
+/* MirrorPath — Phase 4 Player Character (CSS Shapes, Idle & Moving States) */
+
+.player-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.player-character {
+  --char-color: #38bdf8;
+  --char-color-deep: #0284c7;
+  --char-glow: rgba(56, 189, 248, 0.35);
+  --char-visor: #082f49;
+  --char-eye: #e0f2fe;
+  --char-core: #ffffff;
+  --char-scale: 1;
+  --char-look-x: 0px;
+  --char-look-y: -1px;
+  --char-lean: 0deg;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 50px;
+  transform: translate3d(-9999px, -9999px, 0);
+  transform-origin: center center;
+  will-change: transform;
+  z-index: 1;
+}
+
+.player-character--mirror {
+  --char-color: #818cf8;
+  --char-color-deep: #4f46e5;
+  --char-glow: rgba(129, 140, 248, 0.35);
+  --char-visor: #1e1b4b;
+  --char-eye: #e0e7ff;
+}
+
+[data-theme="light"] .player-character--primary {
+  --char-color: #0284c7;
+  --char-color-deep: #0369a1;
+  --char-glow: rgba(2, 132, 199, 0.28);
+  --char-visor: #082f49;
+  --char-eye: #f0f9ff;
+}
+
+[data-theme="light"] .player-character--mirror {
+  --char-color: #6366f1;
+  --char-color-deep: #4338ca;
+  --char-glow: rgba(99, 102, 241, 0.28);
+  --char-visor: #1e1b4b;
+  --char-eye: #eef2ff;
+}
+
+.player-character.is-goal {
+  --char-color: #34d399;
+  --char-color-deep: #059669;
+  --char-glow: rgba(52, 211, 153, 0.42);
+  --char-visor: #064e3b;
+  --char-eye: #ecfdf5;
+}
+
+/* Inner scale wrapper so position transform stays pixel-accurate */
+.char-scaler {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(var(--char-scale));
+  transform-origin: 50% 62%;
+}
+
+/* Ground shadow anchored directly at the marker/start coordinate */
+.char-shadow {
+  position: absolute;
+  left: 50%;
+  top: 66%;
+  width: 24px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.55) 0%, transparent 72%);
+  transition: width 0.18s ease, opacity 0.18s ease;
+}
+
+[data-theme="light"] .char-shadow {
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.28) 0%, transparent 72%);
+}
+
+/* Pulsing aura halo around base */
+.char-aura {
+  position: absolute;
+  left: 50%;
+  top: 64%;
+  width: 30px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px solid var(--char-color);
+  box-shadow: 0 0 12px var(--char-glow);
+  opacity: 0.45;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+/* Body rig lifted slightly so feet stand right on top of START pad */
+.char-rig {
+  position: relative;
+  width: 28px;
+  height: 36px;
+  margin-top: -16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: rotate(var(--char-lean));
+  transform-origin: 50% 85%;
+  transition: transform 0.14s ease-out;
+}
+
+/* Movement energy plume beneath/behind the body */
+.char-plume {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 16px;
+  height: 14px;
+  transform: translateX(-50%) scaleY(0.2);
+  border-radius: 50% 50% 100% 100%;
+  background: radial-gradient(circle at 50% 25%, var(--char-core) 0%, var(--char-color) 45%, transparent 78%);
+  opacity: 0;
+  filter: blur(1px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+/* Head / Helmet */
+.char-head {
+  position: relative;
+  z-index: 3;
+  width: 22px;
+  height: 18px;
+  border-radius: 11px 11px 8px 8px;
+  background: linear-gradient(155deg, var(--char-color) 0%, var(--char-color-deep) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.52);
+  box-shadow:
+    0 2px 8px var(--char-glow),
+    inset 0 2px 3px rgba(255, 255, 255, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Crest fin echoing MirrorPath symmetry */
+.char-head::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 1px;
+  background: var(--char-core);
+  border: 1px solid var(--char-color);
+  box-shadow: 0 0 6px var(--char-glow);
+}
+
+/* Visor & expressive eyes */
+.char-visor {
+  position: relative;
+  width: 16px;
+  height: 8px;
+  margin-top: 2px;
+  border-radius: 5px;
+  background: var(--char-visor);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  overflow: hidden;
+}
+
+.char-eye {
+  width: 3.5px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--char-eye);
+  box-shadow: 0 0 5px var(--char-color);
+  transform: translate(var(--char-look-x), var(--char-look-y));
+  transition: transform 0.12s ease-out;
+}
+
+/* Torso with central MirrorPath diamond core */
+.char-torso {
+  position: relative;
+  z-index: 2;
+  width: 16px;
+  height: 12px;
+  margin-top: -2px;
+  border-radius: 5px 5px 7px 7px;
+  background: linear-gradient(180deg, var(--char-color-deep) 0%, var(--char-visor) 100%);
+  border: 1.5px solid var(--char-color);
+  box-shadow: 0 3px 10px var(--char-glow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.char-core {
+  width: 5.5px;
+  height: 5.5px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: var(--char-core);
+  box-shadow: 0 0 6px var(--char-color);
+}
+
+/* Twin sprite feet */
+.char-feet {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 7px;
+  margin-top: -1px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.char-foot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px 3px 4px 4px;
+  background: var(--char-color);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 4px var(--char-glow);
+  transform-origin: top center;
+}
+
+/* Small floating state badge underneath feet only when moving/idle subtle hint */
+.char-state-dot {
+  position: absolute;
+  top: -10px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--char-color);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+/* ===========================
+   IDLE STATE ANIMATIONS
+   =========================== */
+.player-character.is-idle .char-rig {
+  animation: charIdleBob 2.2s ease-in-out infinite;
+}
+
+.player-character.is-idle .char-shadow {
+  animation: charIdleShadow 2.2s ease-in-out infinite;
+}
+
+.player-character.is-idle .char-aura {
+  animation: charIdleAura 2.6s ease-in-out infinite;
+}
+
+.player-character.is-idle .char-eye {
+  animation: charBlink 4.2s ease-in-out infinite;
+}
+
+.player-character.is-idle .char-core {
+  animation: charCoreBreathe 2.2s ease-in-out infinite;
+}
+
+/* Mirror twin slightly stays in perfect sync on idle */
+.player-character--mirror.is-idle .char-rig,
+.player-character--mirror.is-idle .char-shadow,
+.player-character--mirror.is-idle .char-aura,
+.player-character--mirror.is-idle .char-eye,
+.player-character--mirror.is-idle .char-core {
+  animation-delay: 0s;
+}
+
+/* ===========================
+   MOVING STATE ANIMATIONS
+   =========================== */
+.player-character.is-moving .char-rig {
+  animation: charMoveBounce 0.34s ease-in-out infinite;
+}
+
+.player-character.is-moving .char-foot--left {
+  animation: charStrideLeft 0.34s ease-in-out infinite;
+}
+
+.player-character.is-moving .char-foot--right {
+  animation: charStrideRight 0.34s ease-in-out infinite;
+}
+
+.player-character.is-moving .char-plume {
+  opacity: 0.9;
+  transform: translateX(-50%) scaleY(1);
+  animation: charPlumePulse 0.22s ease-in-out infinite alternate;
+}
+
+.player-character.is-moving .char-aura {
+  opacity: 0.85;
+  transform: translate(-50%, -50%) scale(1.18);
+}
+
+.player-character.is-moving .char-shadow {
+  width: 20px;
+  opacity: 0.72;
+}
+
+.player-character.is-moving .char-core {
+  box-shadow: 0 0 10px var(--char-core), 0 0 14px var(--char-color);
+}
+
+.player-character.is-moving .char-state-dot {
+  opacity: 0.9;
+}
+
+/* Keyframes */
+@keyframes charIdleBob {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-3px) rotate(0deg) scale(0.98, 1.03);
+  }
+}
+
+@keyframes charIdleShadow {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(0.86);
+    opacity: 0.58;
+  }
+}
+
+@keyframes charIdleAura {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.36;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.14);
+    opacity: 0.62;
+  }
+}
+
+@keyframes charBlink {
+  0%, 44%, 48%, 100% {
+    transform: translate(var(--char-look-x), var(--char-look-y)) scaleY(1);
+  }
+  46% {
+    transform: translate(var(--char-look-x), var(--char-look-y)) scaleY(0.15);
+  }
+}
+
+@keyframes charCoreBreathe {
+  0%, 100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 9px var(--char-color);
+  }
+}
+
+@keyframes charMoveBounce {
+  0%, 100% {
+    transform: translateY(0) rotate(var(--char-lean)) scale(1.03, 0.96);
+  }
+  50% {
+    transform: translateY(-5px) rotate(var(--char-lean)) scale(0.97, 1.05);
+  }
+}
+
+@keyframes charStrideLeft {
+  0%, 100% {
+    transform: translateY(-2px) rotate(-18deg);
+  }
+  50% {
+    transform: translateY(2.5px) rotate(14deg);
+  }
+}
+
+@keyframes charStrideRight {
+  0%, 100% {
+    transform: translateY(2.5px) rotate(14deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(-18deg);
+  }
+}
+
+@keyframes charPlumePulse {
+  from {
+    transform: translateX(-50%) scale(0.88, 0.85);
+    opacity: 0.72;
+  }
+  to {
+    transform: translateX(-50%) scale(1.1, 1.18);
+    opacity: 1;
+  }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .player-character .char-rig,
+  .player-character .char-shadow,
+  .player-character .char-aura,
+  .player-character .char-eye,
+  .player-character .char-core,
+  .player-character .char-foot,
+  .player-character .char-plume {
+    animation: none !important;
+  }
+}

@@ -20,8 +20,11 @@
   const mobileToggleBtn = document.getElementById("mobileToggleBtn");
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
+  const hudMotion = document.getElementById("hudMotion");
   const hudPathSync = document.getElementById("hudPathSync");
   const hudDimensions = document.getElementById("hudDimensions");
+  const playerPrimaryEl = document.getElementById("playerPrimary");
+  const playerMirrorEl = document.getElementById("playerMirror");
 
   if (!shell || !canvas || !ctx) return;
 
@@ -53,6 +56,10 @@
       ny: START_NODE.ny,
       radius: 13,
       angle: -Math.PI / 2, // Faces upward toward the route by default
+      vx: 0,
+      vy: 0,
+      isMoving: false,
+      movingGraceTimer: 0,
       onPath: true,
       atGoal: false,
     },
@@ -218,6 +225,10 @@
         state.mode === "playing" ? "Active" : state.mode === "paused" ? "Paused" : "Ready";
     }
 
+    if (hudMotion) {
+      hudMotion.textContent = state.player.isMoving ? "Moving" : "Idle";
+    }
+
     if (hudPathSync) {
       if (state.player.atGoal) {
         hudPathSync.textContent = "At Goal";
@@ -259,11 +270,11 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 3 · Game Design";
-      if (overlayTitle) overlayTitle.textContent = "MirrorPath Arena";
+      if (overlayBadge) overlayBadge.textContent = "Phase 4 · Player Character";
+      if (overlayTitle) overlayTitle.textContent = "MirrorPath Runner";
       if (overlayText) {
         overlayText.textContent =
-          "Symmetrical dual-realm play area with mirrored paths, luminous center dividing line, and twin player markers. Press Start to explore the mirrored route.";
+          "Your twin characters stand ready at the mirrored Start gates. Press Start and move to see idle and stride states in sync across both realms.";
       }
       if (startBtn) startBtn.textContent = "Start";
     }
@@ -339,8 +350,12 @@
     const prev = normToPrimaryPx(state.player.nx, state.player.ny, m);
     const next = normToPrimaryPx(nextNx, nextNy, m);
     const dist = Math.hypot(next.x - prev.x, next.y - prev.y);
-    if (dist > 1.5) {
+    if (dist > 1.2) {
       state.player.angle = Math.atan2(next.y - prev.y, next.x - prev.x);
+      state.player.vx = (next.x - prev.x) / dist;
+      state.player.vy = (next.y - prev.y) / dist;
+      state.player.isMoving = true;
+      state.player.movingGraceTimer = 0.14;
     }
 
     state.player.nx = nextNx;
@@ -363,6 +378,8 @@
     if (state.activeKeys.has("ArrowUp") || state.activeKeys.has("KeyW") || state.activeDirs.has("up")) dy -= 1;
     if (state.activeKeys.has("ArrowDown") || state.activeKeys.has("KeyS") || state.activeDirs.has("down")) dy += 1;
 
+    const prevMoving = state.player.isMoving;
+
     if (dx !== 0 || dy !== 0) {
       const len = Math.hypot(dx, dy);
       dx /= len;
@@ -378,13 +395,30 @@
       state.player.nx = Math.max(0, Math.min(1, state.player.nx + (dx * speed * dt) / Math.max(0.85, aspect)));
       state.player.ny = Math.max(0, Math.min(1, state.player.ny + dy * speed * dt));
       state.player.angle = Math.atan2(dy, dx);
+      state.player.vx = dx;
+      state.player.vy = dy;
+      state.player.isMoving = true;
+      state.player.movingGraceTimer = 0.08;
 
       evaluatePathStatus();
       recordTrail();
 
-      if (prevOnPath !== state.player.onPath || prevAtGoal !== state.player.atGoal) {
+      if (prevOnPath !== state.player.onPath || prevAtGoal !== state.player.atGoal || !prevMoving) {
         updateHud();
       }
+    } else if (state.player.movingGraceTimer > 0) {
+      state.player.movingGraceTimer = Math.max(0, state.player.movingGraceTimer - dt);
+      if (state.player.movingGraceTimer === 0) {
+        state.player.isMoving = false;
+        state.player.vx = 0;
+        state.player.vy = 0;
+        if (prevMoving) updateHud();
+      }
+    } else if (state.player.isMoving) {
+      state.player.isMoving = false;
+      state.player.vx = 0;
+      state.player.vy = 0;
+      updateHud();
     }
   }
 
@@ -658,25 +692,53 @@
     });
   }
 
+  function syncPlayerCharacters(positions, m) {
+    const laneWidth = getLaneWidth(m);
+    const scale = Math.max(0.76, Math.min(1.18, laneWidth / 34));
+    const motion = state.player.isMoving ? "moving" : "idle";
+    const lookX = state.player.isMoving ? state.player.vx * 2.2 : 0;
+    const lookY = state.player.isMoving ? state.player.vy * 1.6 : -0.6;
+    const leanDeg = state.player.isMoving ? state.player.vx * 11 : 0;
+
+    const entries = [
+      { el: playerPrimaryEl, x: positions.primaryX, y: positions.primaryY, sign: 1 },
+      { el: playerMirrorEl, x: positions.mirrorX, y: positions.mirrorY, sign: -1 },
+    ];
+
+    entries.forEach(({ el, x, y, sign }) => {
+      if (!el) return;
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -64%)`;
+      el.style.setProperty("--char-scale", scale.toFixed(3));
+      el.style.setProperty("--char-look-x", `${(lookX * sign).toFixed(2)}px`);
+      el.style.setProperty("--char-look-y", `${lookY.toFixed(2)}px`);
+      el.style.setProperty("--char-lean", `${(leanDeg * sign).toFixed(2)}deg`);
+
+      el.classList.toggle("is-moving", state.player.isMoving);
+      el.classList.toggle("is-idle", !state.player.isMoving);
+      el.classList.toggle("is-goal", state.player.atGoal);
+      el.setAttribute("data-motion", motion);
+    });
+  }
+
   function drawPlayerMarker(cx, cy, r, angle, color, glowColor, palette, isMirror) {
-    const pulse = 1 + Math.sin(state.pulsePhase) * 0.12;
-    const rot = isMirror ? -state.time * 1.4 : state.time * 1.4;
+    const pulse = 1 + Math.sin(state.pulsePhase) * (state.player.isMoving ? 0.18 : 0.1);
+    const rot = isMirror ? -state.time * (state.player.isMoving ? 2.4 : 1.1) : state.time * (state.player.isMoving ? 2.4 : 1.1);
     const facing = isMirror ? Math.PI - angle : angle;
 
-    // 1. Soft aura glow
+    // 1. Soft ground aura underneath the CSS player character sprite
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.85 * pulse, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * (state.player.isMoving ? 1.95 : 1.55) * pulse, 0, Math.PI * 2);
     ctx.fillStyle = state.player.atGoal ? palette.goalSoft : glowColor;
     ctx.fill();
 
-    // 2. Rotating dual reticle arcs around marker
+    // 2. Rotating dual ground reticle arcs around feet anchor
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(rot);
     ctx.strokeStyle = state.player.atGoal ? palette.goalAccent : color;
-    ctx.lineWidth = 1.75;
-    ctx.globalAlpha = 0.78;
-    const ringR = r * 1.42;
+    ctx.lineWidth = state.player.isMoving ? 2 : 1.5;
+    ctx.globalAlpha = state.player.isMoving ? 0.85 : 0.55;
+    const ringR = r * 1.25;
     ctx.beginPath();
     ctx.arc(0, 0, ringR, -0.55, 0.55);
     ctx.stroke();
@@ -685,33 +747,30 @@
     ctx.stroke();
     ctx.restore();
 
-    // 3. Directional facing chevron indicating mirrored heading
-    const tipDist = r * 1.55;
-    const tipX = cx + Math.cos(facing) * tipDist;
-    const tipY = cy + Math.sin(facing) * tipDist;
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(
-      cx + Math.cos(facing + 0.36) * (r * 1.05),
-      cy + Math.sin(facing + 0.36) * (r * 1.05)
-    );
-    ctx.lineTo(
-      cx + Math.cos(facing - 0.36) * (r * 1.05),
-      cy + Math.sin(facing - 0.36) * (r * 1.05)
-    );
-    ctx.closePath();
-    ctx.fillStyle = state.player.atGoal ? palette.goalAccent : color;
-    ctx.fill();
+    // 3. Subtle ground directional arrow chevron when moving
+    if (state.player.isMoving) {
+      const tipDist = r * 1.8;
+      const tipX = cx + Math.cos(facing) * tipDist;
+      const tipY = cy + Math.sin(facing) * tipDist;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        cx + Math.cos(facing + 0.34) * (r * 1.28),
+        cy + Math.sin(facing + 0.34) * (r * 1.28)
+      );
+      ctx.lineTo(
+        cx + Math.cos(facing - 0.34) * (r * 1.28),
+        cy + Math.sin(facing - 0.34) * (r * 1.28)
+      );
+      ctx.closePath();
+      ctx.fillStyle = state.player.atGoal ? palette.goalAccent : color;
+      ctx.fill();
+    }
 
-    // 4. Primary marker shell
+    // 4. Crisp base anchor center dot under the character's feet
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.max(3, r * 0.3), 0, Math.PI * 2);
     ctx.fillStyle = state.player.atGoal ? palette.goalAccent : color;
-    ctx.fill();
-
-    // 5. Crisp geometric inner diamond core
-    drawDiamond(cx, cy, r * 0.46);
-    ctx.fillStyle = palette.markerCore;
     ctx.fill();
   }
 
@@ -833,7 +892,8 @@
     drawTrails(m, palette);
 
     // Live tether bridge connecting Player ↔ Mirror through center divider
-    const { primaryX, primaryY, mirrorX, mirrorY } = getMarkerPositions();
+    const positions = getMarkerPositions();
+    const { primaryX, primaryY, mirrorX, mirrorY } = positions;
     const tetherGrad = ctx.createLinearGradient(primaryX, primaryY, mirrorX, mirrorY);
     tetherGrad.addColorStop(0, palette.primary);
     tetherGrad.addColorStop(0.5, palette.mirrorLine);
@@ -853,7 +913,7 @@
     // Luminous center dividing line + dynamic reflection node
     drawCenterDivider(m, palette, primaryY);
 
-    // Twin player markers (primary left, exact mirror reflection right)
+    // Twin ground anchors underneath CSS character sprites
     drawPlayerMarker(
       primaryX,
       primaryY,
@@ -879,6 +939,9 @@
 
     // Outer frame border, scale ticks, and bracket corners
     drawFrameAndTicks(m, palette, cornerRadius);
+
+    // Sync CSS player character sprites pixel-precisely to canvas positions
+    syncPlayerCharacters(positions, m);
   }
 
   function loop(timestamp) {
@@ -904,6 +967,10 @@
       state.mode = "paused";
       state.activeKeys.clear();
       state.activeDirs.clear();
+      state.player.isMoving = false;
+      state.player.movingGraceTimer = 0;
+      state.player.vx = 0;
+      state.player.vy = 0;
       updateHud();
     } else {
       startOrResume();
@@ -914,6 +981,10 @@
     state.player.nx = START_NODE.nx;
     state.player.ny = START_NODE.ny;
     state.player.angle = -Math.PI / 2;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.isMoving = false;
+    state.player.movingGraceTimer = 0;
     state.trail = [];
     state.activeKeys.clear();
     state.activeDirs.clear();

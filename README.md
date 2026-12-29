@@ -1,16 +1,19 @@
 # MirrorPath
 
-Starter web project foundation (**Phase 1 — Project Setup**).
+Responsive HTML, CSS, and JavaScript web game foundation (**Phase 2 — Game Screen**).
 
 ## Project Structure
 
 ```text
 MirrorPath/
-├── index.html       # Starter HTML page
+├── index.html       # Starter landing page
+├── game.html        # Responsive game screen & canvas play area
 ├── css/
-│   └── style.css    # Styles, theme variables, and responsive layout
+│   ├── style.css    # Shared styles, theme variables, and landing layout
+│   └── game.css     # Viewport-locked desktop & mobile game screen styles
 ├── js/
-│   └── main.js      # Theme toggle, mobile navigation, and UI helpers
+│   ├── main.js      # Landing page theme toggle and mobile navigation
+│   └── game.js      # DPR-scaled canvas play area, mirror markers, keyboard & touch input
 ├── assets/
 │   └── logo.svg     # MirrorPath logo mark
 └── README.md        # Project documentation
@@ -20,15 +23,12 @@ MirrorPath/
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/rishaba2428/Mirrorpath.git
-   cd Mirrorpath
+   git clone https://github.com/rishaba2428/MirrorPath.git
+   cd MirrorPath
    ```
-2. Open `index.html` directly in your browser (or serve it with a local static server such as VS Code Live Server).
+2. Open `index.html` or `game.html` in your browser (or serve locally with VS Code Live Server / `npx serve` / Python `http.server`).
 
-## Phase 1 Includes
+## Phases
 
-- Semantic starter page (`index.html`)
-- Responsive styling with light/dark theme support (`css/style.css`)
-- Vanilla JavaScript for theme persistence and mobile navigation (`js/main.js`)
-- `assets/` folder with a starter SVG logo (`assets/logo.svg`)
-- Project overview and setup instructions (`README.md`)
+- **Phase 1 — Project Setup**: Starter landing page, shared styles, JavaScript utilities, `assets/` folder, and documentation.
+- **Phase 2 — Game Screen**: Responsive viewport-locked game screen (`game.html`) with a clearly framed, DPR-scaled `<canvas>` play area, mirrored symmetry axis, keyboard hints for desktop, and touch D-pad controls for mobile.

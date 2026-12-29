@@ -2585,6 +2585,11 @@
       return;
     }
 
+    if (event.code === "Enter" && !event.repeat && state.mode !== "playing") {
+      startOrResume();
+      return;
+    }
+
     if (event.code === "KeyR" && !event.ctrlKey && !event.metaKey) {
       if (!event.repeat) resetPlayArea();
       return;
@@ -2649,6 +2654,12 @@
     state.activeKeys.clear();
     state.activeDirs.clear();
     state.pointerActive = false;
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state.mode === "playing") {
+      togglePause();
+    }
   });
 
   // Pointer drag / tap support + direct clicks on emitters & rotatable mirrors

@@ -59,7 +59,7 @@
       mirrors: [
         { id: "M1", nx: 0.24, ny: 0.64, angleDeg: 0, solvedAngleDeg: 45 },
         { id: "M2", nx: 0.72, ny: 0.64, angleDeg: 45, solvedAngleDeg: 45 },
-        { id: "M3", nx: 0.72, ny: 0.42, angleDeg: -45, solvedAngleDeg: -45 },
+        { id: "M3", nx: 0.72, ny: 0.42, angleDeg: 0, solvedAngleDeg: -45 },
         { id: "M4", nx: 0.30, ny: 0.42, angleDeg: -45, solvedAngleDeg: -45 },
         { id: "M5", nx: 0.30, ny: 0.24, angleDeg: 0, solvedAngleDeg: 45 },
       ],
@@ -165,6 +165,8 @@
       lastDetection: "Standby",
       hoveringEmitter: false,
     },
+    victoryTimer: 0,
+    pendingVictory: false,
     mirrors: createInitialMirrors(0),
     selectedMirrorIndex: 0,
     hoveredMirrorIndex: -1,
@@ -427,8 +429,8 @@
     }
 
     if (hudPathSync) {
-      if (state.player.atGoal) {
-        hudPathSync.textContent = "At Goal";
+      if (state.laser.sequenceComplete) {
+        hudPathSync.textContent = "Solved";
       } else if (state.mode === "ready") {
         hudPathSync.textContent = "On Start";
       } else {
@@ -663,12 +665,17 @@
     state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
 
     if (sequenceComplete && state.mode === "playing") {
-      state.mode = "complete";
-      state.activeKeys.clear();
-      state.activeDirs.clear();
-      state.player.isMoving = false;
+      // Wait briefly so the player sees the emerald beam lock into the final target
+      if (state.laser.travelDist >= trace.totalDist - 1 && !state.pendingVictory) {
+        state.pendingVictory = true;
+        state.victoryTimer = 0.55;
+      }
       updateHud();
       return;
+    } else if (!sequenceComplete && state.pendingVictory) {
+      // Player moved a mirror before lock-in finished — cancel victory!
+      state.pendingVictory = false;
+      state.victoryTimer = 0;
     }
 
     if (
@@ -692,12 +699,25 @@
     state.pulsePhase += dt * 2.4;
 
     // Constant physical beam travel speed scaled smoothly for desktop & mobile
-    if (state.laser.active && state.mode !== "paused") {
+    if (state.laser.active && state.mode === "playing") {
       const m = getHalfMetrics();
       const trace = traceLaserBeam(m, false);
       const speedPx = Math.max(460, Math.min(1250, (m.halfW + m.h) * 1.15));
       state.laser.travelDist = Math.min(trace.totalDist, state.laser.travelDist + speedPx * dt);
       syncLaserDetections(trace);
+
+      if (state.pendingVictory && state.laser.sequenceComplete) {
+        state.victoryTimer -= dt;
+        if (state.victoryTimer <= 0) {
+          state.pendingVictory = false;
+          state.victoryTimer = 0;
+          state.mode = "complete";
+          state.activeKeys.clear();
+          state.activeDirs.clear();
+          state.player.isMoving = false;
+          updateHud();
+        }
+      }
     }
 
     if (state.mode !== "playing") return;
@@ -860,11 +880,11 @@
 
   function rotateMirror(index, deltaDeg) {
     const mirror = state.mirrors[index];
-    if (!mirror) return;
+    if (!mirror || state.mode === "complete") return;
     state.selectedMirrorIndex = index;
     mirror.angleDeg = normalizeAngleDeg(mirror.angleDeg + deltaDeg);
     mirror.targetAngleDeg = mirror.angleDeg;
-    if (state.laser.active) {
+    if (state.laser.active && state.mode === "playing") {
       const trace = traceLaserBeam(getHalfMetrics(), false);
       state.laser.travelDist = trace.totalDist; // Instant optical re-detection while tuning angles
       syncLaserDetections(trace);
@@ -1401,8 +1421,6 @@
 
     const leftTrace = traceLaserBeam(m, false);
     const rightTrace = traceLaserBeam(m, true);
-
-    syncLaserDetections(leftTrace);
 
     const progress =
       leftTrace.totalDist > 0
@@ -2094,6 +2112,8 @@
     state.laser.sequenceComplete = false;
     state.laser.wrongOrderTargetId = "";
     state.laser.lastDetection = active ? "Traveling" : state.mode === "ready" ? "Standby" : "Off";
+    state.pendingVictory = false;
+    state.victoryTimer = 0;
   }
 
   function loadLevel(index, autoStart = false) {

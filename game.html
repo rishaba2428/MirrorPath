@@ -96,6 +96,16 @@
         </button>
         <button
           class="icon-btn"
+          id="muteBtn"
+          type="button"
+          aria-pressed="false"
+          aria-label="Toggle sound effects"
+          title="Sound On / Off (M)"
+        >
+          <span id="muteIcon" aria-hidden="true">♪</span>
+        </button>
+        <button
+          class="icon-btn"
           id="pauseBtn"
           type="button"
           aria-label="Start or pause"
@@ -259,6 +269,7 @@
     </div>
   </footer>
 
+  <script src="js/audio.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

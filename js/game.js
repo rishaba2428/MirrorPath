@@ -18,6 +18,8 @@
   const levelSwitchBtn = document.getElementById("levelSwitchBtn");
   const levelSwitchLabel = document.getElementById("levelSwitchLabel");
   const laserBtn = document.getElementById("laserBtn");
+  const muteBtn = document.getElementById("muteBtn");
+  const muteIcon = document.getElementById("muteIcon");
   const pauseBtn = document.getElementById("pauseBtn");
   const pauseIcon = document.getElementById("pauseIcon");
   const resetBtn = document.getElementById("resetBtn");
@@ -548,6 +550,13 @@
       );
     }
 
+    if (muteBtn && muteIcon && window.MirrorAudio) {
+      const muted = window.MirrorAudio.isMuted();
+      muteIcon.textContent = muted ? "✕" : "♪";
+      muteBtn.setAttribute("aria-pressed", String(muted));
+      muteBtn.setAttribute("aria-label", muted ? "Unmute sound effects" : "Mute sound effects");
+    }
+
     if (hudPathSync) {
       if (state.laser.sequenceComplete) {
         hudPathSync.textContent = "Solved";
@@ -806,6 +815,9 @@
 
     if (!sequenceValid && prevSeqValid && state.mode === "playing") {
       state.mistakes += 1;
+      if (window.MirrorAudio) window.MirrorAudio.wrongOrder();
+    } else if (hitTargets.size > prevTargetCount && state.mode === "playing") {
+      if (window.MirrorAudio) window.MirrorAudio.targetHit(hitTargets.size);
     }
 
     if (sequenceComplete && state.mode === "playing") {
@@ -870,6 +882,7 @@
           state.activeKeys.clear();
           state.activeDirs.clear();
           state.player.isMoving = false;
+          if (window.MirrorAudio) window.MirrorAudio.win();
           updateHud();
         }
       }
@@ -1040,6 +1053,7 @@
     mirror.angleDeg = normalizeAngleDeg(mirror.angleDeg + deltaDeg);
     mirror.targetAngleDeg = mirror.angleDeg;
     state.moves += 1;
+    if (window.MirrorAudio) window.MirrorAudio.rotate();
     if (state.laser.active && state.mode === "playing") {
       const trace = traceLaserBeam(getHalfMetrics(), false);
       state.laser.travelDist = trace.totalDist; // Instant optical re-detection while tuning angles
@@ -2433,6 +2447,7 @@
     }
     if (state.mode === "ready") {
       resetLaserState(true);
+      if (window.MirrorAudio) window.MirrorAudio.laserOn();
     }
     state.mode = "playing";
     evaluatePathStatus();
@@ -2444,10 +2459,12 @@
       // Starting from the emitter fires the laser AND begins the puzzle
       resetLaserState(true);
       state.mode = "playing";
+      if (window.MirrorAudio) window.MirrorAudio.laserOn();
     } else if (state.laser.active) {
       resetLaserState(false);
     } else {
       resetLaserState(true);
+      if (window.MirrorAudio) window.MirrorAudio.laserOn();
       if (state.mode === "paused") state.mode = "playing";
     }
     evaluatePathStatus();
@@ -2498,6 +2515,12 @@
     });
   }
   if (laserBtn) laserBtn.addEventListener("click", toggleLaser);
+  if (muteBtn) {
+    muteBtn.addEventListener("click", () => {
+      if (window.MirrorAudio) window.MirrorAudio.toggleMute();
+      updateHud();
+    });
+  }
   if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
   if (resetBtn) resetBtn.addEventListener("click", resetPlayArea);
   if (mobileToggleBtn) mobileToggleBtn.addEventListener("click", togglePause);
@@ -2522,6 +2545,14 @@
 
     if (event.code === "KeyL" && !event.ctrlKey && !event.metaKey) {
       if (!event.repeat) toggleLaser();
+      return;
+    }
+
+    if (event.code === "KeyM" && !event.ctrlKey && !event.metaKey) {
+      if (!event.repeat && window.MirrorAudio) {
+        window.MirrorAudio.toggleMute();
+        updateHud();
+      }
       return;
     }
 

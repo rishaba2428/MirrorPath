@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="MirrorPath Phase 9 — Multiple visible mirrored targets inside the laser puzzle arena." />
-  <title>MirrorPath — Multiple Targets</title>
+  <meta name="description" content="MirrorPath Phase 10 — Target sequence validation and 2 playable symmetrical laser puzzle levels." />
+  <title>MirrorPath — Puzzle Levels 1 &amp; 2</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/game.css" />
@@ -24,17 +24,13 @@
       </div>
 
       <div class="hud-stats" role="status" aria-live="polite">
-        <div class="hud-chip hud-chip-phase">
-          <span class="hud-label">Phase</span>
-          <span class="hud-value">9</span>
+        <div class="hud-chip hud-chip-level">
+          <span class="hud-label">Level</span>
+          <span class="hud-value hud-level" id="hudLevel">1/2</span>
         </div>
         <div class="hud-chip">
-          <span class="hud-label">State</span>
-          <span class="hud-value hud-state" id="hudState">Ready</span>
-        </div>
-        <div class="hud-chip hud-chip-desktop">
-          <span class="hud-label">Targets</span>
-          <span class="hud-value hud-targets" id="hudTargets">0/3</span>
+          <span class="hud-label">Seq</span>
+          <span class="hud-value hud-targets" id="hudSequence">0/3</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Laser</span>
@@ -46,7 +42,11 @@
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Mirror</span>
-          <span class="hud-value hud-mirror" id="hudMirror">M1 · 45°</span>
+          <span class="hud-value hud-mirror" id="hudMirror">M1 · 0°</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop hud-chip-wide">
+          <span class="hud-label">State</span>
+          <span class="hud-value hud-state" id="hudState">Ready</span>
         </div>
         <div class="hud-chip hud-chip-desktop hud-chip-wide">
           <span class="hud-label">Char</span>
@@ -63,6 +63,15 @@
       </div>
 
       <div class="game-header-right">
+        <button
+          class="icon-btn icon-btn-level"
+          id="levelSwitchBtn"
+          type="button"
+          aria-label="Switch between Level 1 and Level 2"
+          title="Switch Level (1 / 2)"
+        >
+          <span id="levelSwitchLabel" aria-hidden="true">L1</span>
+        </button>
         <button
           class="icon-btn icon-btn-laser"
           id="laserBtn"
@@ -171,14 +180,15 @@
 
       <div class="playarea-overlay" id="playareaOverlay">
         <div class="overlay-card">
-          <span class="badge overlay-badge" id="overlayBadge">Phase 9 · Target Creation</span>
-          <h1 class="overlay-title" id="overlayTitle">Light All Targets</h1>
+          <span class="badge overlay-badge" id="overlayBadge">Level 1 · Phase 10</span>
+          <h1 class="overlay-title" id="overlayTitle">First Reflection</h1>
           <p class="overlay-text" id="overlayText">
-            Three visible targets (T1, T2, T3) are placed symmetrically in both realms. Fire the
-            laser and reflect it through every target.
+            Fire the laser and rotate the mirrors so the reflected beam hits targets in exact order
+            (1 → 2 → 3).
           </p>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Fire Laser &amp; Start</button>
+            <button type="button" class="btn btn-secondary overlay-secondary-btn" id="secondaryOverlayBtn" hidden>Replay</button>
           </div>
         </div>
       </div>
@@ -194,6 +204,8 @@
       <span>Click mirror (+45°) / <kbd>Q</kbd><kbd>E</kbd> (±15°)</span>
       <span class="hint-sep" aria-hidden="true">·</span>
       <span><kbd>Tab</kbd> Next Mirror</span>
+      <span class="hint-sep" aria-hidden="true">·</span>
+      <span><kbd>1</kbd>/<kbd>2</kbd> Level</span>
       <span class="hint-sep" aria-hidden="true">·</span>
       <span><kbd>R</kbd> Reset</span>
     </div>

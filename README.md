@@ -1,42 +1,57 @@
 # MirrorPath
 
-Responsive HTML, CSS, and JavaScript web game foundation (**Phase 5 — Laser Source**).
+A symmetrical laser-reflection puzzle game built with vanilla HTML, CSS, and JavaScript (**Phase 10 — Target Sequence & Levels 1–2**).
+
+## Game Purpose
+
+**MirrorPath** is a dual-realm optical symmetry puzzle. Everything inside the left arena (`ORIGIN · L`) is mathematically mirrored across the luminous center axis into the right arena (`MIRROR · R`). Your goal is to fire the twin laser emitters and rotate the optical mirrors so the reflected beam travels through every numbered target **in exact sequence** (`1 → 2 → 3 ...`) and locks into the final Goal portal without stopping at an outer wall or the center divider.
+
+## How to Play
+
+1. Open `index.html` and click **Play MirrorPath** (or open `game.html` directly).
+2. **Start the laser**: Click **Fire Laser & Start**, press **`L`**, click the HUD **`✦`** button, or click either bottom laser emitter turret.
+3. **Rotate mirrors**:
+   - **Click / tap** any mirror on either side to rotate **`+45°`** (`Shift+Click` for **`-45°`**).
+   - Press **`Tab`** (`Shift+Tab`) to cycle mirrors and **`Q`** / **`E`** to fine-tune by **`±15°`**.
+4. **Follow the target sequence**:
+   - Targets glow **amber** with `NEXT T#` to show the required next target.
+   - Hitting targets in exact order turns them **emerald** (`✓`).
+   - Hitting a target out of order triggers **`Wrong Order`** / `ORDER!` and blocks level completion until you fix the beam path.
+5. **Switch levels**: Press **`1`** or **`2`**, click **`L1`/`L2`** in the header, or click **Next Level** upon clearing a level.
+6. **Move characters & reset**: Use **`W A S D` / Arrow keys**, pointer drag, or the mobile D-pad to move the twin animated characters. Press **`Space`** to pause/resume and **`R`** to reset the current level.
+
+## Levels Included
+
+- **Level 1 — First Reflection** (`T1 → T2 → T3`): Learn how `45°` mirrors bend the upward laser beam rightward across 3 sequential targets. *(Hint: click `M1` once and `M5` once.)*
+- **Level 2 — Mirror Relay** (`T1 → T2 → T3 → T4`): Start from the inner emitter near the center axis and relay the beam through 4 sequential targets while avoiding the dividing wall. *(Hint: align `M1 = -45°`, `M2 = -45°`, `M4 = 45°`, `M5 = -45°`.)*
 
 ## Project Structure
 
 ```text
 MirrorPath/
 ├── index.html       # Starter landing page
-├── game.html        # Responsive game screen, arena, laser controls & player sprites
+├── game.html        # Responsive game screen, HUD, overlays & mobile controls
 ├── css/
-│   ├── style.css    # Shared styles, theme variables, and landing layout
-│   ├── game.css     # Viewport-locked desktop & mobile arena + laser HUD styling
-│   └── player.css   # CSS-shape player character sprites, idle & moving animations
+│   ├── style.css    # Shared theme variables and landing layout
+│   ├── game.css     # Viewport-locked arena, level/sequence HUD & responsive rules
+│   └── player.css   # CSS-shape twin character sprites (idle & moving animations)
 ├── js/
 │   ├── main.js      # Landing page theme toggle and mobile navigation
-│   └── game.js      # Arena canvas, mirrored paths, laser emitter/beams & character sync
+│   └── game.js      # 2-level puzzle engine, ray-cast reflection, detection & sequence logic
 ├── assets/
 │   └── logo.svg     # MirrorPath logo mark
 └── README.md        # Project documentation
 ```
 
-## Getting Started
+## Phase Progress
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/rishaba2428/MirrorPath.git
-   cd MirrorPath
-   ```
-2. Open `index.html` or `game.html` in your browser (or serve locally with VS Code Live Server / Python `http.server`).
-
-## Phases
-
-- **Phase 1 — Project Setup**: Starter landing page, shared styles, JavaScript utilities, `assets/` folder, and documentation.
-- **Phase 2 — Game Screen**: Responsive viewport-locked game screen (`game.html`) with a DPR-scaled `<canvas>` play area, keyboard hints for desktop, and touch D-pad controls for mobile.
-- **Phase 3 — Game Design**: Symmetrical dual-realm play area (`ORIGIN · L` / `MIRROR · R`), luminous center dividing line with live axis reflection node, mathematically mirrored corridor paths with Start/Checkpoint/Goal markers, and refined visual styling across light and dark themes.
-- **Phase 4 — Player Character**: Twin CSS-shape runner characters (`#playerPrimary` & `#playerMirror`) placed precisely at the mirrored `START` gates with distinct **idle** and **moving** states plus a live `Char` HUD indicator.
-- **Phase 5 — Laser Source**: Mirrored twin laser emitter turrets anchored beneath both `START` gates that fire a multi-layered visible laser beam along the mirrored path. Players can start the puzzle via **Fire Laser & Start**, **`L`**, the HUD laser button, or clicking either emitter.
-- **Phase 6 — Mirror Creation**: Five pairs of rotatable optical mirror objects (`M1`–`M5`) placed symmetrically inside both realms. Click/tap any mirror to rotate `+45°` (`Shift+Click` for `-45°`), press **`Q`** / **`E`** to fine-tune `±15°`, and press **`Tab`** to cycle the selected mirror.
-- **Phase 7 — Laser Reflection**: Real-time 2D ray-casting reflection engine (`r = d - 2(d·n)n`) supporting multi-bounce chains (up to 10 reflections), double-sided optical mirrors, exact angle-of-incidence reflection at any rotation angle, arena wall & center-axis clipping, Goal portal detection (`Linked · Xb`), and live reflection impact flares.
-- **Phase 8 — Laser Path Detection**: Progressive constant-speed laser travel through the arena that dynamically detects each **mirror**, **arena walls / center axis**, and **target**.
-- **Phase 9 — Target Creation**: Three visible mirrored optical targets (`T1`, `T2`, `T3`) positioned symmetrically inside both realms (`T1` & `T2` as numbered pass-through sensor rings, `T3` as the final Goal portal) with live `Targets` HUD tracking (`0/3` → `3/3`).
+- **Phase 1 — Project Setup**: Starter HTML/CSS/JS structure, `assets/`, and README.
+- **Phase 2 — Game Screen**: Viewport-locked desktop & mobile game screen with DPR-scaled canvas.
+- **Phase 3 — Game Design**: Symmetrical dual-realm play area, luminous center divider, and mirrored paths.
+- **Phase 4 — Player Character**: Twin CSS-shape characters placed on `START` with idle & moving states.
+- **Phase 5 — Laser Source**: Twin emitter turrets firing visible laser beams to start the puzzle.
+- **Phase 6 — Mirror Creation**: Rotatable optical mirror objects (`M1`–`M5`) synced across both realms.
+- **Phase 7 — Laser Reflection**: 2D ray-casting reflection physics (`r = d - 2(d·n)n`).
+- **Phase 8 — Laser Path Detection**: Progressive travel detecting mirrors, outer walls, center axis, and targets.
+- **Phase 9 — Target Creation**: Multiple numbered visible targets across both realms.
+- **Phase 10 — Target Sequence & Levels 1–2**: Strict ordered sequence validation (`1 → 2 → 3 ...`), next-target hints, wrong-order warnings, completion overlays, and 2 playable levels.

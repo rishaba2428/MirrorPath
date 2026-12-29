@@ -149,11 +149,44 @@
   color: #34d399;
 }
 
+.hud-targets.is-error {
+  color: #fb7185;
+}
+
+.hud-targets.is-complete {
+  color: #10b981;
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+
+.hud-level {
+  color: var(--accent);
+}
+
+.icon-btn-level {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
 [data-theme="light"] .hud-targets {
   color: #059669;
 }
 
-@media (max-width: 1180px) {
+[data-theme="light"] .hud-targets.is-error {
+  color: #e11d48;
+}
+
+[data-theme="light"] .hud-targets.is-complete {
+  color: #047857;
+  text-shadow: none;
+}
+
+.overlay-secondary-btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 1260px) {
   .hud-chip-wide {
     display: none;
   }
@@ -423,7 +456,8 @@
     display: none;
   }
 
-  .hud-chip-phase {
+  .hud-chip-phase,
+  .hud-chip-level {
     display: none;
   }
 

@@ -14,14 +14,18 @@
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayText = document.getElementById("overlayText");
   const startBtn = document.getElementById("startBtn");
+  const secondaryOverlayBtn = document.getElementById("secondaryOverlayBtn");
+  const levelSwitchBtn = document.getElementById("levelSwitchBtn");
+  const levelSwitchLabel = document.getElementById("levelSwitchLabel");
   const laserBtn = document.getElementById("laserBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const pauseIcon = document.getElementById("pauseIcon");
   const resetBtn = document.getElementById("resetBtn");
   const mobileToggleBtn = document.getElementById("mobileToggleBtn");
   const mobileResetBtn = document.getElementById("mobileResetBtn");
+  const hudLevel = document.getElementById("hudLevel");
+  const hudSequence = document.getElementById("hudSequence");
   const hudState = document.getElementById("hudState");
-  const hudTargets = document.getElementById("hudTargets");
   const hudLaser = document.getElementById("hudLaser");
   const hudDetect = document.getElementById("hudDetect");
   const hudMirror = document.getElementById("hudMirror");
@@ -33,37 +37,85 @@
 
   if (!shell || !canvas || !ctx) return;
 
-  // Normalized mirrored route defined strictly for the LEFT half (0..1, 0..1).
-  // The right-side path is mathematically reflected across centerX so both
-  // sides always remain perfectly symmetrical on every viewport size.
-  const MIRROR_PATH_NODES = [
-    { nx: 0.24, ny: 0.84, kind: "start" },
-    { nx: 0.24, ny: 0.64, kind: "bend" },
-    { nx: 0.72, ny: 0.64, kind: "checkpoint" },
-    { nx: 0.72, ny: 0.42, kind: "bend" },
-    { nx: 0.30, ny: 0.42, kind: "checkpoint" },
-    { nx: 0.30, ny: 0.24, kind: "bend" },
-    { nx: 0.66, ny: 0.24, kind: "goal" },
+  // Phase 10 — Playable Levels with required target sequence (T1 → T2 → ... → Goal).
+  // Coordinates are normalized strictly inside the LEFT half (0..1, 0..1);
+  // the RIGHT realm mathematically reflects position & negates mirror angles.
+  const LEVELS = [
+    {
+      id: 1,
+      title: "First Reflection",
+      description:
+        "Fire the laser and rotate M1 & M5 so the beam strikes targets in order: 1 → 2 → 3.",
+      hint: "Click M1 once (+45°) and M5 once (+45°) to complete the chain.",
+      pathNodes: [
+        { nx: 0.24, ny: 0.84, kind: "start" },
+        { nx: 0.24, ny: 0.64, kind: "bend" },
+        { nx: 0.72, ny: 0.64, kind: "checkpoint" },
+        { nx: 0.72, ny: 0.42, kind: "bend" },
+        { nx: 0.30, ny: 0.42, kind: "checkpoint" },
+        { nx: 0.30, ny: 0.24, kind: "bend" },
+        { nx: 0.66, ny: 0.24, kind: "goal" },
+      ],
+      mirrors: [
+        { id: "M1", nx: 0.24, ny: 0.64, angleDeg: 0, solvedAngleDeg: 45 },
+        { id: "M2", nx: 0.72, ny: 0.64, angleDeg: 45, solvedAngleDeg: 45 },
+        { id: "M3", nx: 0.72, ny: 0.42, angleDeg: -45, solvedAngleDeg: -45 },
+        { id: "M4", nx: 0.30, ny: 0.42, angleDeg: -45, solvedAngleDeg: -45 },
+        { id: "M5", nx: 0.30, ny: 0.24, angleDeg: 0, solvedAngleDeg: 45 },
+      ],
+      targets: [
+        { id: "T1", order: 1, nx: 0.48, ny: 0.64, isFinal: false },
+        { id: "T2", order: 2, nx: 0.51, ny: 0.42, isFinal: false },
+        { id: "T3", order: 3, nx: 0.66, ny: 0.24, isFinal: true },
+      ],
+    },
+    {
+      id: 2,
+      title: "Mirror Relay",
+      description:
+        "Guide the beam from the inner emitter across 4 targets in exact order: 1 → 2 → 3 → 4.",
+      hint: "Align M1 (−45°), M2 (−45°), M4 (45°), and M5 (−45°) to avoid the center axis.",
+      pathNodes: [
+        { nx: 0.76, ny: 0.84, kind: "start" },
+        { nx: 0.76, ny: 0.66, kind: "bend" },
+        { nx: 0.20, ny: 0.66, kind: "checkpoint" },
+        { nx: 0.20, ny: 0.44, kind: "bend" },
+        { nx: 0.76, ny: 0.44, kind: "checkpoint" },
+        { nx: 0.76, ny: 0.24, kind: "bend" },
+        { nx: 0.20, ny: 0.24, kind: "goal" },
+      ],
+      mirrors: [
+        { id: "M1", nx: 0.76, ny: 0.66, angleDeg: 45, solvedAngleDeg: -45 },
+        { id: "M2", nx: 0.20, ny: 0.66, angleDeg: 0, solvedAngleDeg: -45 },
+        { id: "M3", nx: 0.20, ny: 0.44, angleDeg: 45, solvedAngleDeg: 45 },
+        { id: "M4", nx: 0.76, ny: 0.44, angleDeg: -45, solvedAngleDeg: 45 },
+        { id: "M5", nx: 0.76, ny: 0.24, angleDeg: 45, solvedAngleDeg: -45 },
+      ],
+      targets: [
+        { id: "T1", order: 1, nx: 0.48, ny: 0.66, isFinal: false },
+        { id: "T2", order: 2, nx: 0.48, ny: 0.44, isFinal: false },
+        { id: "T3", order: 3, nx: 0.56, ny: 0.24, isFinal: false },
+        { id: "T4", order: 4, nx: 0.20, ny: 0.24, isFinal: true },
+      ],
+    },
   ];
 
-  // Phase 6 — Rotatable optical mirror objects placed at each route bend.
-  // Angles use math-intuitive degrees (+45 = "/", -45 = "\\", 0 = "—", 90 = "|").
-  // Right-realm twin mirrors automatically reflect position & negate angle.
-  const DEFAULT_MIRRORS = [
-    { id: "M1", nx: 0.24, ny: 0.64, angleDeg: 45 },
-    { id: "M2", nx: 0.72, ny: 0.64, angleDeg: 45 },
-    { id: "M3", nx: 0.72, ny: 0.42, angleDeg: -45 },
-    { id: "M4", nx: 0.30, ny: 0.42, angleDeg: -45 },
-    { id: "M5", nx: 0.30, ny: 0.24, angleDeg: 45 },
-  ];
+  // Dynamic active-level geometry accessors (defaults to Level 1)
+  let MIRROR_PATH_NODES = LEVELS[0].pathNodes;
+  let START_NODE = MIRROR_PATH_NODES[0];
+  let GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
+  let TARGET_DEFS = LEVELS[0].targets;
+  let FINAL_TARGET_ID = TARGET_DEFS[TARGET_DEFS.length - 1].id;
 
-  function createInitialMirrors() {
-    return DEFAULT_MIRRORS.map((m) => ({
+  function createInitialMirrors(levelIndex = 0) {
+    const level = LEVELS[levelIndex] || LEVELS[0];
+    return level.mirrors.map((m) => ({
       id: m.id,
       nx: m.nx,
       ny: m.ny,
       angleDeg: m.angleDeg,
       targetAngleDeg: m.angleDeg,
+      solvedAngleDeg: m.solvedAngleDeg,
     }));
   }
 
@@ -73,20 +125,10 @@
     return Math.round(a * 100) / 100;
   }
 
-  const START_NODE = MIRROR_PATH_NODES[0];
-  const GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
-
-  // Phase 9 — Multiple visible optical targets placed along the mirrored route.
-  // T1 & T2 are pass-through sensor rings; T3 is the final Goal portal.
-  const TARGET_DEFS = [
-    { id: "T1", order: 1, nx: 0.48, ny: 0.64, isFinal: false },
-    { id: "T2", order: 2, nx: 0.51, ny: 0.42, isFinal: false },
-    { id: "T3", order: 3, nx: GOAL_NODE.nx, ny: GOAL_NODE.ny, isFinal: true },
-  ];
-
-  // Game screen state: "ready" | "playing" | "paused"
+  // Game screen state: "ready" | "playing" | "paused" | "complete"
   const state = {
     mode: "ready",
+    levelIndex: 0,
     width: 0,
     height: 0,
     dpr: 1,
@@ -116,10 +158,14 @@
       detectedMirrorIndices: new Set(),
       hitTargetIds: new Set(),
       hitTargetOrder: [],
+      expectedOrder: 1,
+      sequenceValid: true,
+      sequenceComplete: false,
+      wrongOrderTargetId: "",
       lastDetection: "Standby",
       hoveringEmitter: false,
     },
-    mirrors: createInitialMirrors(),
+    mirrors: createInitialMirrors(0),
     selectedMirrorIndex: 0,
     hoveredMirrorIndex: -1,
     trail: [],
@@ -301,9 +347,25 @@
   }
 
   function updateHud() {
+    const level = LEVELS[state.levelIndex] || LEVELS[0];
+
+    if (hudLevel) {
+      hudLevel.textContent = `${level.id}/${LEVELS.length}`;
+    }
+
+    if (levelSwitchLabel) {
+      levelSwitchLabel.textContent = `L${level.id}`;
+    }
+
     if (hudState) {
       hudState.textContent =
-        state.mode === "playing" ? "Active" : state.mode === "paused" ? "Paused" : "Ready";
+        state.mode === "complete"
+          ? "Cleared"
+          : state.mode === "playing"
+          ? "Active"
+          : state.mode === "paused"
+          ? "Paused"
+          : "Ready";
     }
 
     if (hudMotion) {
@@ -316,13 +378,24 @@
       hudMirror.textContent = `${mObj.id} · ${shownAngle}°`;
     }
 
-    if (hudTargets) {
-      hudTargets.textContent = `${state.laser.hitTargetIds.size}/${TARGET_DEFS.length}`;
+    if (hudSequence) {
+      const total = TARGET_DEFS.length;
+      if (state.laser.sequenceComplete) {
+        hudSequence.textContent = `Done ${total}/${total}`;
+      } else if (!state.laser.sequenceValid) {
+        hudSequence.textContent = "Wrong Order";
+      } else {
+        hudSequence.textContent = `${state.laser.hitTargetIds.size}/${total}`;
+      }
+      hudSequence.classList.toggle("is-error", !state.laser.sequenceValid);
+      hudSequence.classList.toggle("is-complete", state.laser.sequenceComplete);
     }
 
     if (hudLaser) {
       if (state.laser.active) {
-        if (state.laser.hitGoal && state.laser.progress >= 0.999) {
+        if (state.laser.sequenceComplete) {
+          hudLaser.textContent = `Solved · ${state.laser.bounces}b`;
+        } else if (state.laser.hitGoal && state.laser.progress >= 0.999) {
           hudLaser.textContent = `Linked · ${state.laser.bounces}b`;
         } else if (state.laser.progress >= 0.999) {
           hudLaser.textContent = `Hit · ${state.laser.bounces}b`;
@@ -337,8 +410,11 @@
 
     if (hudDetect) {
       hudDetect.textContent = state.laser.active ? state.laser.lastDetection : state.mode === "ready" ? "Standby" : "Off";
-      hudDetect.classList.toggle("is-target", state.laser.active && state.laser.hitGoal && state.laser.progress >= 0.999);
-      hudDetect.classList.toggle("is-wall", state.laser.active && state.laser.hitWall && state.laser.progress >= 0.999);
+      hudDetect.classList.toggle("is-target", state.laser.active && state.laser.sequenceComplete);
+      hudDetect.classList.toggle(
+        "is-wall",
+        state.laser.active && (!state.laser.sequenceValid || (state.laser.hitWall && state.laser.progress >= 0.999))
+      );
     }
 
     if (laserBtn) {
@@ -379,23 +455,39 @@
     }
 
     if (!overlay) return;
+    if (secondaryOverlayBtn) secondaryOverlayBtn.hidden = true;
+
     if (state.mode === "playing") {
       overlay.classList.add("is-hidden");
+    } else if (state.mode === "complete") {
+      const hasNext = state.levelIndex < LEVELS.length - 1;
+      overlay.classList.remove("is-hidden");
+      if (overlayBadge) overlayBadge.textContent = `Level ${level.id} Complete`;
+      if (overlayTitle) overlayTitle.textContent = hasNext ? `${level.title} Cleared!` : "All Levels Cleared!";
+      if (overlayText) {
+        overlayText.textContent = hasNext
+          ? `Exact target sequence (${TARGET_DEFS.map((t) => t.order).join(" → ")}) completed across both realms! Continue to Level ${level.id + 1}.`
+          : `You solved both MirrorPath levels with exact reflected target sequences!`;
+      }
+      if (startBtn) startBtn.textContent = hasNext ? `Next Level (${level.id + 1})` : "Play Level 1";
+      if (secondaryOverlayBtn) {
+        secondaryOverlayBtn.hidden = false;
+        secondaryOverlayBtn.textContent = "Replay Level";
+      }
     } else if (state.mode === "paused") {
       overlay.classList.remove("is-hidden");
       if (overlayBadge) overlayBadge.textContent = "Paused";
       if (overlayTitle) overlayTitle.textContent = "Arena Paused";
       if (overlayText) {
-        overlayText.textContent = "Resume anytime to continue following the mirrored paths.";
+        overlayText.textContent = "Resume anytime to continue aligning the mirrored laser sequence.";
       }
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 9 · Target Creation";
-      if (overlayTitle) overlayTitle.textContent = "Light All Targets";
+      if (overlayBadge) overlayBadge.textContent = `Level ${level.id} · Phase 10`;
+      if (overlayTitle) overlayTitle.textContent = level.title;
       if (overlayText) {
-        overlayText.textContent =
-          "Three visible targets (T1, T2, T3) are placed symmetrically in both realms. Fire the laser and reflect it through every target.";
+        overlayText.textContent = level.description;
       }
       if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
@@ -492,6 +584,11 @@
     const prevGoal = state.laser.hitGoal;
     const prevWall = state.laser.hitWall;
     const prevCount = state.laser.detectedMirrorIndices.size;
+    const prevSeqValid = state.laser.sequenceValid;
+    const prevSeqComplete = state.laser.sequenceComplete;
+    const prevExpected = state.laser.expectedOrder;
+    const prevWrongId = state.laser.wrongOrderTargetId;
+    const prevTargetCount = state.laser.hitTargetIds.size;
 
     state.laser.totalDist = trace.totalDist;
     if (trace.totalDist > 0) {
@@ -504,6 +601,10 @@
     const detected = new Set();
     const hitTargets = new Set();
     const hitOrder = [];
+    let expectedOrder = 1;
+    let sequenceValid = true;
+    let sequenceComplete = false;
+    let wrongOrderTargetId = "";
     let latestLabel = "Traveling";
     let hitGoalNow = false;
     let hitWallNow = false;
@@ -514,31 +615,46 @@
         if (h.type === "mirror") {
           detected.add(h.index);
           latestLabel = `${h.id} · ${h.incidenceDeg}°`;
-        } else if (h.type === "target") {
+        } else if (h.type === "target" || h.type === "goal") {
+          const isFinal = h.type === "goal";
+          if (isFinal) hitGoalNow = true;
+
           if (!hitTargets.has(h.id)) {
-            hitTargets.add(h.id);
             hitOrder.push(h.id);
+            if (sequenceValid && h.order === expectedOrder) {
+              hitTargets.add(h.id);
+              expectedOrder += 1;
+              if (expectedOrder > TARGET_DEFS.length) {
+                sequenceComplete = true;
+                latestLabel = "Sequence!";
+              } else {
+                latestLabel = `${h.id} OK`;
+              }
+            } else if (sequenceValid && h.order !== expectedOrder) {
+              sequenceValid = false;
+              wrongOrderTargetId = h.id;
+              latestLabel = `${h.id} ≠ T${expectedOrder}`;
+            } else {
+              latestLabel = `${h.id} ≠ T${expectedOrder}`;
+            }
           }
-          latestLabel = h.id;
-        } else if (h.type === "goal") {
-          if (!hitTargets.has("T3")) {
-            hitTargets.add("T3");
-            hitOrder.push("T3");
-          }
-          hitGoalNow = true;
-          latestLabel = "Target!";
         } else if (h.type === "wall") {
           hitWallNow = true;
           wallNameNow = h.wall;
-          latestLabel = h.wall === "axis" ? "Axis" : "Wall";
+          if (sequenceValid) {
+            latestLabel = h.wall === "axis" ? "Axis" : "Wall";
+          }
         }
       }
     }
 
-    const prevTargetCount = state.laser.hitTargetIds.size;
     state.laser.detectedMirrorIndices = detected;
     state.laser.hitTargetIds = hitTargets;
     state.laser.hitTargetOrder = hitOrder;
+    state.laser.expectedOrder = expectedOrder;
+    state.laser.sequenceValid = sequenceValid;
+    state.laser.sequenceComplete = sequenceComplete;
+    state.laser.wrongOrderTargetId = wrongOrderTargetId;
     state.laser.lastDetection = latestLabel;
     state.laser.hitGoal = hitGoalNow;
     state.laser.hitWall = hitWallNow;
@@ -546,13 +662,26 @@
     state.laser.bounces = detected.size;
     state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
 
+    if (sequenceComplete && state.mode === "playing") {
+      state.mode = "complete";
+      state.activeKeys.clear();
+      state.activeDirs.clear();
+      state.player.isMoving = false;
+      updateHud();
+      return;
+    }
+
     if (
       prevDetect !== latestLabel ||
       prevBounces !== detected.size ||
       prevGoal !== hitGoalNow ||
       prevWall !== hitWallNow ||
       prevCount !== detected.size ||
-      prevTargetCount !== hitTargets.size
+      prevTargetCount !== hitTargets.size ||
+      prevSeqValid !== sequenceValid ||
+      prevSeqComplete !== sequenceComplete ||
+      prevExpected !== expectedOrder ||
+      prevWrongId !== wrongOrderTargetId
     ) {
       updateHud();
     }
@@ -1080,7 +1209,14 @@
       if (best.type === "goal") {
         hitGoal = true;
         endType = "goal";
-        hits.push({ x: best.x, y: best.y, type: "goal", id: "T3", order: 3, dist: totalDist });
+        hits.push({
+          x: best.x,
+          y: best.y,
+          type: "goal",
+          id: FINAL_TARGET_ID,
+          order: TARGET_DEFS.length,
+          dist: totalDist,
+        });
         break;
       }
 
@@ -1167,21 +1303,28 @@
     }
   }
 
-  // Phase 9 — Render multiple visible targets symmetrically on both realms
+  // Phase 9 & 10 — Render visible targets with required sequence order & validation state
   function drawTargets(m, palette) {
     const laneW = getLaneWidth(m);
     const pulse = 1 + Math.sin(state.pulsePhase) * 0.09;
 
     TARGET_DEFS.forEach((tDef) => {
-      const isHit = state.laser.active && state.laser.hitTargetIds.has(tDef.id);
+      const isHitValid = state.laser.active && state.laser.hitTargetIds.has(tDef.id);
+      const isWrongOrder = state.laser.active && state.laser.wrongOrderTargetId === tDef.id;
+      const isNextRequired =
+        state.laser.sequenceValid && !state.laser.sequenceComplete && tDef.order === state.laser.expectedOrder;
       const r = tDef.isFinal ? Math.max(13, laneW * 0.48) : Math.max(11, laneW * 0.38);
 
       [false, true].forEach((isMirrorRealm) => {
         const p = normToPrimaryPx(tDef.nx, tDef.ny, m);
         const cx = isMirrorRealm ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
         const cy = p.y;
-        const ringColor = isHit
+        const ringColor = isWrongOrder
+          ? palette.laserSpark
+          : isHitValid
           ? palette.goalAccent
+          : isNextRequired
+          ? palette.mirrorSelected
           : tDef.isFinal
           ? palette.goalAccent
           : isMirrorRealm
@@ -1192,10 +1335,10 @@
 
         // Outer ambient target glow
         ctx.beginPath();
-        ctx.arc(cx, cy, r * (isHit ? 1.48 : 1.25) * pulse, 0, Math.PI * 2);
-        ctx.fillStyle = isHit
-          ? palette.goalSoft
-          : tDef.isFinal
+        ctx.arc(cx, cy, r * (isHitValid || isWrongOrder || isNextRequired ? 1.52 : 1.25) * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = isWrongOrder
+          ? palette.laserOuter
+          : isHitValid || tDef.isFinal
           ? palette.goalSoft
           : isMirrorRealm
           ? palette.secondarySoft
@@ -1207,36 +1350,41 @@
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fillStyle = palette.fieldBase;
         ctx.fill();
-        ctx.lineWidth = isHit ? 2.6 : 2;
+        ctx.lineWidth = isHitValid || isWrongOrder || isNextRequired ? 2.6 : 2;
         ctx.strokeStyle = ringColor;
         ctx.stroke();
 
-        // Rotating dashed reticle ticks around sensor targets
+        // Rotating dashed reticle ticks indicating next required target or active lock
         ctx.save();
         ctx.translate(cx, cy);
-        ctx.rotate((isMirrorRealm ? -1 : 1) * state.time * (isHit ? 1.8 : 0.6));
+        ctx.rotate((isMirrorRealm ? -1 : 1) * state.time * (isHitValid || isNextRequired ? 1.9 : 0.6));
         ctx.beginPath();
-        ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, r + (isNextRequired ? 5.5 : 4), 0, Math.PI * 2);
         ctx.strokeStyle = ringColor;
-        ctx.globalAlpha = isHit ? 0.72 : 0.36;
-        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = isHitValid || isWrongOrder || isNextRequired ? 0.85 : 0.36;
+        ctx.lineWidth = isNextRequired ? 2 : 1.4;
         ctx.setLineDash([4, 5]);
         ctx.stroke();
         ctx.restore();
 
         // Visible numeric badge inside target center
         ctx.font = `800 ${Math.max(9, Math.min(12, Math.round(r * 0.78)))}px system-ui, sans-serif`;
-        ctx.fillStyle = isHit ? palette.goalAccent : ringColor;
+        ctx.fillStyle = ringColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(String(tDef.order), cx, cy + 0.5);
+        ctx.fillText(isHitValid ? "✓" : isWrongOrder ? "!" : String(tDef.order), cx, cy + 0.5);
 
-        // Crisp target ID label underneath (T1, T2, T3)
+        // Crisp target ID / sequence warning label underneath
+        const tagText = isWrongOrder
+          ? "ORDER!"
+          : isNextRequired && state.mode === "playing"
+          ? `NEXT ${tDef.id}`
+          : tDef.id;
         ctx.font = `700 ${Math.max(8, Math.min(10, Math.round(m.w * 0.011)))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillStyle = isHit ? palette.goalAccent : palette.labelMuted;
+        ctx.fillStyle = isWrongOrder ? palette.laserSpark : isHitValid ? palette.goalAccent : isNextRequired ? palette.mirrorSelected : palette.labelMuted;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        ctx.fillText(tDef.id, cx, cy + r + 6);
+        ctx.fillText(tagText, cx, cy + r + 6);
 
         ctx.restore();
       });
@@ -1941,10 +2089,49 @@
     state.laser.detectedMirrorIndices = new Set();
     state.laser.hitTargetIds = new Set();
     state.laser.hitTargetOrder = [];
+    state.laser.expectedOrder = 1;
+    state.laser.sequenceValid = true;
+    state.laser.sequenceComplete = false;
+    state.laser.wrongOrderTargetId = "";
     state.laser.lastDetection = active ? "Traveling" : state.mode === "ready" ? "Standby" : "Off";
   }
 
+  function loadLevel(index, autoStart = false) {
+    const safeIndex = ((index % LEVELS.length) + LEVELS.length) % LEVELS.length;
+    const level = LEVELS[safeIndex];
+    state.levelIndex = safeIndex;
+    MIRROR_PATH_NODES = level.pathNodes;
+    START_NODE = MIRROR_PATH_NODES[0];
+    GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
+    TARGET_DEFS = level.targets;
+    FINAL_TARGET_ID = TARGET_DEFS[TARGET_DEFS.length - 1].id;
+
+    state.player.nx = START_NODE.nx;
+    state.player.ny = START_NODE.ny;
+    state.player.angle = -Math.PI / 2;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.isMoving = false;
+    state.player.movingGraceTimer = 0;
+    state.mirrors = createInitialMirrors(safeIndex);
+    state.selectedMirrorIndex = 0;
+    state.hoveredMirrorIndex = -1;
+    state.trail = [];
+    state.activeKeys.clear();
+    state.activeDirs.clear();
+    state.mode = autoStart ? "playing" : "ready";
+    resetLaserState(autoStart);
+    evaluatePathStatus();
+    updateHud();
+    render();
+  }
+
   function startOrResume() {
+    if (state.mode === "complete") {
+      const nextIndex = state.levelIndex < LEVELS.length - 1 ? state.levelIndex + 1 : 0;
+      loadLevel(nextIndex, true);
+      return;
+    }
     if (state.mode === "ready") {
       resetLaserState(true);
     }
@@ -1987,23 +2174,7 @@
   }
 
   function resetPlayArea() {
-    state.player.nx = START_NODE.nx;
-    state.player.ny = START_NODE.ny;
-    state.player.angle = -Math.PI / 2;
-    state.player.vx = 0;
-    state.player.vy = 0;
-    state.player.isMoving = false;
-    state.player.movingGraceTimer = 0;
-    resetLaserState(true);
-    state.mirrors = createInitialMirrors();
-    state.selectedMirrorIndex = 0;
-    state.trail = [];
-    state.activeKeys.clear();
-    state.activeDirs.clear();
-    state.mode = "playing";
-    evaluatePathStatus();
-    updateHud();
-    render();
+    loadLevel(state.levelIndex, true);
   }
 
   // Event bindings (preserved from Phase 2)
@@ -2021,6 +2192,12 @@
   }
 
   if (startBtn) startBtn.addEventListener("click", startOrResume);
+  if (secondaryOverlayBtn) secondaryOverlayBtn.addEventListener("click", resetPlayArea);
+  if (levelSwitchBtn) {
+    levelSwitchBtn.addEventListener("click", () => {
+      loadLevel(state.levelIndex + 1, false);
+    });
+  }
   if (laserBtn) laserBtn.addEventListener("click", toggleLaser);
   if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
   if (resetBtn) resetBtn.addEventListener("click", resetPlayArea);
@@ -2056,6 +2233,16 @@
 
     if (event.code === "KeyE" && !event.ctrlKey && !event.metaKey) {
       rotateMirror(state.selectedMirrorIndex, 15);
+      return;
+    }
+
+    if (event.code === "Digit1" && !event.ctrlKey && !event.metaKey) {
+      loadLevel(0, true);
+      return;
+    }
+
+    if (event.code === "Digit2" && !event.ctrlKey && !event.metaKey) {
+      loadLevel(1, true);
       return;
     }
 

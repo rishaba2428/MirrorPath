@@ -14,12 +14,14 @@
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayText = document.getElementById("overlayText");
   const startBtn = document.getElementById("startBtn");
+  const laserBtn = document.getElementById("laserBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const pauseIcon = document.getElementById("pauseIcon");
   const resetBtn = document.getElementById("resetBtn");
   const mobileToggleBtn = document.getElementById("mobileToggleBtn");
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
+  const hudLaser = document.getElementById("hudLaser");
   const hudMotion = document.getElementById("hudMotion");
   const hudPathSync = document.getElementById("hudPathSync");
   const hudDimensions = document.getElementById("hudDimensions");
@@ -62,6 +64,12 @@
       movingGraceTimer: 0,
       onPath: true,
       atGoal: false,
+    },
+    laser: {
+      active: false,
+      progress: 0, // 0..1 beam propagation from emitter muzzle to goal portal
+      hitGoal: false,
+      hoveringEmitter: false,
     },
     trail: [],
     activeKeys: new Set(),
@@ -106,6 +114,13 @@
           cornerLeft: "#0284c7",
           cornerRight: "#6366f1",
           tick: "rgba(15, 23, 42, 0.18)",
+          emitterBody: "#334155",
+          emitterTrim: "#64748b",
+          emitterIdle: "#d97706",
+          laserOuter: "rgba(225, 29, 72, 0.22)",
+          laserMid: "rgba(244, 63, 94, 0.65)",
+          laserCore: "#fff1f2",
+          laserSpark: "#fb7185",
         }
       : {
           canvasBg: "#070c18",
@@ -229,6 +244,24 @@
       hudMotion.textContent = state.player.isMoving ? "Moving" : "Idle";
     }
 
+    if (hudLaser) {
+      if (state.laser.active) {
+        hudLaser.textContent = state.laser.hitGoal ? "Linked" : "Firing";
+      } else {
+        hudLaser.textContent = state.mode === "ready" ? "Standby" : "Off";
+      }
+      hudLaser.classList.toggle("is-on", state.laser.active);
+    }
+
+    if (laserBtn) {
+      laserBtn.classList.toggle("is-active", state.laser.active);
+      laserBtn.setAttribute("aria-pressed", String(state.laser.active));
+      laserBtn.setAttribute(
+        "aria-label",
+        state.laser.active ? "Turn off laser emitter" : "Fire laser emitter and start puzzle"
+      );
+    }
+
     if (hudPathSync) {
       if (state.player.atGoal) {
         hudPathSync.textContent = "At Goal";
@@ -270,13 +303,13 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 4 · Player Character";
-      if (overlayTitle) overlayTitle.textContent = "MirrorPath Runner";
+      if (overlayBadge) overlayBadge.textContent = "Phase 5 · Laser Source";
+      if (overlayTitle) overlayTitle.textContent = "Activate Laser Source";
       if (overlayText) {
         overlayText.textContent =
-          "Your twin characters stand ready at the mirrored Start gates. Press Start and move to see idle and stride states in sync across both realms.";
+          "Fire the twin laser emitters to ignite the visible beam across the mirrored path and start the puzzle.";
       }
-      if (startBtn) startBtn.textContent = "Start";
+      if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
   }
 
@@ -368,6 +401,16 @@
   function update(dt) {
     state.time += dt;
     state.pulsePhase += dt * 2.4;
+
+    // Animate visible laser beam propagation along the mirrored route
+    if (state.laser.active && state.mode !== "paused") {
+      const prevGoal = state.laser.hitGoal;
+      state.laser.progress = Math.min(1, state.laser.progress + dt * 1.15);
+      state.laser.hitGoal = state.laser.progress >= 0.999;
+      if (prevGoal !== state.laser.hitGoal) {
+        updateHud();
+      }
+    }
 
     if (state.mode !== "playing") return;
 
@@ -488,6 +531,251 @@
       const px = mirrored ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
       if (idx === 0) ctx.moveTo(px, p.y);
       else ctx.lineTo(px, p.y);
+    });
+  }
+
+  // Laser emitter geometry & beam propagation helpers
+  function getEmitterGeometry(m) {
+    const startPx = normToPrimaryPx(START_NODE.nx, START_NODE.ny, m);
+    const housingW = Math.max(22, Math.min(34, m.w * 0.032));
+    const housingH = Math.max(14, Math.min(20, m.h * 0.04));
+    const baseY = m.y + m.h;
+    const nozzleY = baseY - housingH;
+
+    const left = {
+      x: startPx.x,
+      baseY,
+      nozzleY,
+      housingW,
+      housingH,
+      hitRadius: Math.max(24, housingW * 0.9),
+    };
+    const right = {
+      x: mirrorXAcrossAxis(startPx.x, m.centerX),
+      baseY,
+      nozzleY,
+      housingW,
+      housingH,
+      hitRadius: left.hitRadius,
+    };
+    return { left, right };
+  }
+
+  function hitTestEmitter(px, py, m) {
+    const { left, right } = getEmitterGeometry(m);
+    const hitLeft = Math.hypot(px - left.x, py - (left.baseY - left.housingH * 0.5)) <= left.hitRadius;
+    const hitRight = Math.hypot(px - right.x, py - (right.baseY - right.housingH * 0.5)) <= right.hitRadius;
+    return hitLeft || hitRight;
+  }
+
+  function getLaserRoutePoints(m, isMirror) {
+    const { left, right } = getEmitterGeometry(m);
+    const emitter = isMirror ? right : left;
+    const pts = [{ x: emitter.x, y: emitter.nozzleY }];
+    MIRROR_PATH_NODES.forEach((node) => {
+      const p = normToPrimaryPx(node.nx, node.ny, m);
+      pts.push({
+        x: isMirror ? mirrorXAcrossAxis(p.x, m.centerX) : p.x,
+        y: p.y,
+      });
+    });
+    return pts;
+  }
+
+  function getPartialPolyline(points, progress) {
+    if (progress <= 0 || points.length < 2) return [];
+    let totalLen = 0;
+    const segLens = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const d = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+      segLens.push(d);
+      totalLen += d;
+    }
+    if (totalLen <= 0) return [points[0]];
+
+    const targetDist = totalLen * Math.min(1, progress);
+    const out = [points[0]];
+    let walked = 0;
+    for (let i = 0; i < segLens.length; i++) {
+      const seg = segLens[i];
+      if (walked + seg >= targetDist) {
+        const t = seg === 0 ? 1 : (targetDist - walked) / seg;
+        out.push({
+          x: points[i].x + (points[i + 1].x - points[i].x) * t,
+          y: points[i].y + (points[i + 1].y - points[i].y) * t,
+        });
+        break;
+      }
+      out.push(points[i + 1]);
+      walked += seg;
+    }
+    return out;
+  }
+
+  function tracePointArray(points) {
+    if (points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+  }
+
+  function drawLaserBeams(m, palette) {
+    if (!state.laser.active || state.laser.progress <= 0.005) return;
+
+    const flicker = 0.92 + Math.sin(state.time * 28) * 0.08;
+    const beamOuterW = Math.max(12, Math.min(18, getLaneWidth(m) * 0.42)) * flicker;
+    const beamMidW = Math.max(4.5, Math.min(7, beamOuterW * 0.36));
+    const beamCoreW = Math.max(1.8, Math.min(2.8, beamMidW * 0.42));
+
+    [false, true].forEach((isMirror) => {
+      const fullPts = getLaserRoutePoints(m, isMirror);
+      const pts = getPartialPolyline(fullPts, state.laser.progress);
+      if (pts.length < 2) return;
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // 1. Wide outer bloom
+      tracePointArray(pts);
+      ctx.strokeStyle = palette.laserOuter;
+      ctx.lineWidth = beamOuterW;
+      ctx.stroke();
+
+      // 2. Saturated crimson-rose laser sheath
+      tracePointArray(pts);
+      ctx.strokeStyle = palette.laserMid;
+      ctx.lineWidth = beamMidW;
+      ctx.stroke();
+
+      // 3. White-hot razor laser core
+      tracePointArray(pts);
+      ctx.strokeStyle = palette.laserCore;
+      ctx.lineWidth = beamCoreW;
+      ctx.stroke();
+
+      // 4. Traveling photon pulse beads along the beam
+      ctx.setLineDash([8, 28]);
+      ctx.lineDashOffset = -state.time * 95;
+      tracePointArray(pts);
+      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.9;
+      ctx.lineWidth = beamCoreW + 1.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. Reflection flare nodes at each reached bend/corner
+      for (let i = 1; i < pts.length - 1; i++) {
+        const bp = pts[i];
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, beamMidW * 1.15 * flicker, 0, Math.PI * 2);
+        ctx.fillStyle = palette.laserOuter;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, beamCoreW * 1.25, 0, Math.PI * 2);
+        ctx.fillStyle = palette.laserCore;
+        ctx.fill();
+      }
+
+      // 6. Active beam tip spark / Goal impact bloom
+      const tip = pts[pts.length - 1];
+      const tipRadius = (state.laser.hitGoal ? 16 : 11) * (0.9 + Math.sin(state.time * 20) * 0.14);
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, tipRadius, 0, Math.PI * 2);
+      ctx.fillStyle = state.laser.hitGoal ? palette.goalSoft : palette.laserOuter;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, state.laser.hitGoal ? 5.5 : 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = state.laser.hitGoal ? palette.goalAccent : palette.laserCore;
+      ctx.fill();
+    });
+  }
+
+  function drawLaserEmitters(m, palette) {
+    const { left, right } = getEmitterGeometry(m);
+    const pulse = 0.5 + 0.5 * Math.sin(state.pulsePhase * 1.6);
+
+    [
+      { geom: left, accent: palette.primary },
+      { geom: right, accent: palette.secondary },
+    ].forEach(({ geom, accent }) => {
+      const { x, baseY, nozzleY, housingW, housingH } = geom;
+      const lensColor = state.laser.active ? palette.laserSpark : palette.emitterIdle;
+
+      ctx.save();
+
+      // Subtle hover/standby target ring inviting clicks
+      if (!state.laser.active || state.laser.hoveringEmitter) {
+        ctx.beginPath();
+        ctx.arc(
+          x,
+          nozzleY + 2,
+          housingW * (state.laser.hoveringEmitter ? 0.72 : 0.52 + pulse * 0.12),
+          0,
+          Math.PI * 2
+        );
+        ctx.strokeStyle = state.laser.active ? palette.laserMid : palette.emitterIdle;
+        ctx.globalAlpha = state.laser.hoveringEmitter ? 0.75 : 0.35 + pulse * 0.25;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Base mounting trapezoid housing anchored cleanly to bottom edge
+      ctx.beginPath();
+      ctx.moveTo(x - housingW / 2, baseY);
+      ctx.lineTo(x + housingW / 2, baseY);
+      ctx.lineTo(x + housingW * 0.34, nozzleY + 4);
+      ctx.lineTo(x - housingW * 0.34, nozzleY + 4);
+      ctx.closePath();
+      ctx.fillStyle = palette.emitterBody;
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Side collimator fins
+      ctx.strokeStyle = palette.emitterTrim;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - housingW * 0.42, baseY - 3);
+      ctx.lineTo(x - housingW * 0.28, nozzleY + 6);
+      ctx.moveTo(x + housingW * 0.42, baseY - 3);
+      ctx.lineTo(x + housingW * 0.28, nozzleY + 6);
+      ctx.stroke();
+
+      // Aperture collar / barrel tip
+      const barrelW = Math.max(10, housingW * 0.44);
+      drawRoundedRect(x - barrelW / 2, nozzleY - 2, barrelW, 7, 2);
+      ctx.fillStyle = palette.fieldBase;
+      ctx.fill();
+      ctx.strokeStyle = state.laser.active ? palette.laserMid : accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Glowing lens aperture
+      ctx.beginPath();
+      ctx.arc(x, nozzleY, state.laser.active ? 4.2 : 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = lensColor;
+      ctx.fill();
+
+      // Active muzzle flare starburst
+      if (state.laser.active) {
+        const flareR = 10 + Math.sin(state.time * 24) * 2.5;
+        ctx.beginPath();
+        ctx.arc(x, nozzleY - 1, flareR, 0, Math.PI * 2);
+        ctx.fillStyle = palette.laserOuter;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(x, nozzleY - 1, 3, 0, Math.PI * 2);
+        ctx.fillStyle = palette.laserCore;
+        ctx.fill();
+      }
+
+      ctx.restore();
     });
   }
 
@@ -888,6 +1176,9 @@
     // Structured mirrored corridor paths
     drawMirroredPaths(m, palette);
 
+    // Visible mirrored laser beams fired from the bottom laser emitters
+    drawLaserBeams(m, palette);
+
     // Motion trails
     drawTrails(m, palette);
 
@@ -940,6 +1231,9 @@
     // Outer frame border, scale ticks, and bracket corners
     drawFrameAndTicks(m, palette, cornerRadius);
 
+    // Twin laser emitter turrets mounted on the bottom frame edge
+    drawLaserEmitters(m, palette);
+
     // Sync CSS player character sprites pixel-precisely to canvas positions
     syncPlayerCharacters(positions, m);
   }
@@ -955,9 +1249,36 @@
   }
 
   function startOrResume() {
+    if (state.mode === "ready") {
+      state.laser.active = true;
+      state.laser.progress = 0;
+      state.laser.hitGoal = false;
+    }
     state.mode = "playing";
     evaluatePathStatus();
     updateHud();
+  }
+
+  function toggleLaser() {
+    if (state.mode === "ready") {
+      // Starting from the emitter fires the laser AND begins the puzzle
+      state.laser.active = true;
+      state.laser.progress = 0;
+      state.laser.hitGoal = false;
+      state.mode = "playing";
+    } else if (state.laser.active) {
+      state.laser.active = false;
+      state.laser.progress = 0;
+      state.laser.hitGoal = false;
+    } else {
+      state.laser.active = true;
+      state.laser.progress = 0;
+      state.laser.hitGoal = false;
+      if (state.mode === "paused") state.mode = "playing";
+    }
+    evaluatePathStatus();
+    updateHud();
+    render();
   }
 
   function togglePause() {
@@ -985,6 +1306,9 @@
     state.player.vy = 0;
     state.player.isMoving = false;
     state.player.movingGraceTimer = 0;
+    state.laser.active = true;
+    state.laser.progress = 0;
+    state.laser.hitGoal = false;
     state.trail = [];
     state.activeKeys.clear();
     state.activeDirs.clear();
@@ -1009,6 +1333,7 @@
   }
 
   if (startBtn) startBtn.addEventListener("click", startOrResume);
+  if (laserBtn) laserBtn.addEventListener("click", toggleLaser);
   if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
   if (resetBtn) resetBtn.addEventListener("click", resetPlayArea);
   if (mobileToggleBtn) mobileToggleBtn.addEventListener("click", togglePause);
@@ -1031,6 +1356,11 @@
       return;
     }
 
+    if (event.code === "KeyL" && !event.ctrlKey && !event.metaKey) {
+      if (!event.repeat) toggleLaser();
+      return;
+    }
+
     state.activeKeys.add(event.code);
   });
 
@@ -1044,8 +1374,16 @@
     state.pointerActive = false;
   });
 
-  // Pointer drag / tap support inside either half of the canvas
+  // Pointer drag / tap support + direct click-to-toggle on either laser emitter
   canvas.addEventListener("pointerdown", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    if (hitTestEmitter(px, py, getHalfMetrics())) {
+      toggleLaser();
+      return;
+    }
+
     if (state.mode !== "playing") return;
     state.pointerActive = true;
     canvas.setPointerCapture(event.pointerId);
@@ -1053,6 +1391,12 @@
   });
 
   canvas.addEventListener("pointermove", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    state.laser.hoveringEmitter = hitTestEmitter(px, py, getHalfMetrics());
+    canvas.style.cursor = state.laser.hoveringEmitter ? "pointer" : "crosshair";
+
     if (!state.pointerActive || state.mode !== "playing") return;
     movePlayerByPointer(event.clientX, event.clientY);
   });

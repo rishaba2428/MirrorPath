@@ -31,8 +31,8 @@ A symmetrical laser-reflection puzzle game built with vanilla HTML, CSS, and Jav
 
 1. Open `index.html` and click **Play MirrorPath** (or open `game.html` directly).
 2. **Start / Fire laser**: Click **Fire Laser & Start**, press **`L`**, click **`✦`**, or click either emitter turret.
-3. **Rotate mirrors**: Click/tap any mirror (`+45°`, `Shift+Click` for `-45°`), or press **`Tab`** + **`Q`/`E`** (`±15°`).
-4. **Controls**: **`1`/`2`** or **`L1`/`L2`** switch levels · **`H`** or **`?`** hint · **`M`** or **`♪`** mute audio · **`Space`** pause/resume · **`R`** reset · **`WASD`/Arrows/D-pad** move twin characters.
+3. **Rotate mirrors**: Left-click/tap any mirror (`+45°`), **Right-click** or `Shift+Click` (`-45°`), or press **`Tab`** + **`Q`/`E`** (`±15°`).
+4. **Controls**: **`Enter`** start/next level · **`1`/`2`** or **`L1`/`L2`** switch levels · **`H`** or **`?`** hint · **`M`** or **`♪`** mute audio · **`Space`** pause/resume · **`R`** reset · **`WASD`/Arrows/D-pad** move twin characters.
 
 ## Project Structure
 

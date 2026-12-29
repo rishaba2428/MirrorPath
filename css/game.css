@@ -145,6 +145,20 @@
   color: #e11d48;
 }
 
+.hud-targets {
+  color: #34d399;
+}
+
+[data-theme="light"] .hud-targets {
+  color: #059669;
+}
+
+@media (max-width: 1180px) {
+  .hud-chip-wide {
+    display: none;
+  }
+}
+
 .hud-laser {
   color: #f43f5e;
 }

@@ -21,6 +21,7 @@
   const mobileToggleBtn = document.getElementById("mobileToggleBtn");
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
+  const hudTargets = document.getElementById("hudTargets");
   const hudLaser = document.getElementById("hudLaser");
   const hudDetect = document.getElementById("hudDetect");
   const hudMirror = document.getElementById("hudMirror");
@@ -75,6 +76,14 @@
   const START_NODE = MIRROR_PATH_NODES[0];
   const GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
 
+  // Phase 9 — Multiple visible optical targets placed along the mirrored route.
+  // T1 & T2 are pass-through sensor rings; T3 is the final Goal portal.
+  const TARGET_DEFS = [
+    { id: "T1", order: 1, nx: 0.48, ny: 0.64, isFinal: false },
+    { id: "T2", order: 2, nx: 0.51, ny: 0.42, isFinal: false },
+    { id: "T3", order: 3, nx: GOAL_NODE.nx, ny: GOAL_NODE.ny, isFinal: true },
+  ];
+
   // Game screen state: "ready" | "playing" | "paused"
   const state = {
     mode: "ready",
@@ -105,6 +114,8 @@
       bounces: 0,
       lastIncidenceDeg: 0,
       detectedMirrorIndices: new Set(),
+      hitTargetIds: new Set(),
+      hitTargetOrder: [],
       lastDetection: "Standby",
       hoveringEmitter: false,
     },
@@ -305,6 +316,10 @@
       hudMirror.textContent = `${mObj.id} · ${shownAngle}°`;
     }
 
+    if (hudTargets) {
+      hudTargets.textContent = `${state.laser.hitTargetIds.size}/${TARGET_DEFS.length}`;
+    }
+
     if (hudLaser) {
       if (state.laser.active) {
         if (state.laser.hitGoal && state.laser.progress >= 0.999) {
@@ -376,11 +391,11 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 8 · Laser Detection";
-      if (overlayTitle) overlayTitle.textContent = "Detect the Path";
+      if (overlayBadge) overlayBadge.textContent = "Phase 9 · Target Creation";
+      if (overlayTitle) overlayTitle.textContent = "Light All Targets";
       if (overlayText) {
         overlayText.textContent =
-          "Fire the laser to watch it travel through the arena, detecting mirrors, outer walls, the center axis, and the Goal target in real time.";
+          "Three visible targets (T1, T2, T3) are placed symmetrically in both realms. Fire the laser and reflect it through every target.";
       }
       if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
@@ -487,6 +502,8 @@
     }
 
     const detected = new Set();
+    const hitTargets = new Set();
+    const hitOrder = [];
     let latestLabel = "Traveling";
     let hitGoalNow = false;
     let hitWallNow = false;
@@ -497,7 +514,17 @@
         if (h.type === "mirror") {
           detected.add(h.index);
           latestLabel = `${h.id} · ${h.incidenceDeg}°`;
+        } else if (h.type === "target") {
+          if (!hitTargets.has(h.id)) {
+            hitTargets.add(h.id);
+            hitOrder.push(h.id);
+          }
+          latestLabel = h.id;
         } else if (h.type === "goal") {
+          if (!hitTargets.has("T3")) {
+            hitTargets.add("T3");
+            hitOrder.push("T3");
+          }
           hitGoalNow = true;
           latestLabel = "Target!";
         } else if (h.type === "wall") {
@@ -508,7 +535,10 @@
       }
     }
 
+    const prevTargetCount = state.laser.hitTargetIds.size;
     state.laser.detectedMirrorIndices = detected;
+    state.laser.hitTargetIds = hitTargets;
+    state.laser.hitTargetOrder = hitOrder;
     state.laser.lastDetection = latestLabel;
     state.laser.hitGoal = hitGoalNow;
     state.laser.hitWall = hitWallNow;
@@ -521,7 +551,8 @@
       prevBounces !== detected.size ||
       prevGoal !== hitGoalNow ||
       prevWall !== hitWallNow ||
-      prevCount !== detected.size
+      prevCount !== detected.size ||
+      prevTargetCount !== hitTargets.size
     ) {
       updateHud();
     }
@@ -1019,13 +1050,37 @@
 
       if (!best) break;
 
+      // Phase 9 — Detect pass-through sensor targets (T1, T2) intersected along this ray segment
+      const segLen = best.t;
+      const segHits = [];
+      for (const targetDef of TARGET_DEFS) {
+        if (targetDef.isFinal) continue;
+        const tpLeft = normToPrimaryPx(targetDef.nx, targetDef.ny, m);
+        const tx = isMirrorRealm ? mirrorXAcrossAxis(tpLeft.x, m.centerX) : tpLeft.x;
+        const ty = tpLeft.y;
+        const tr = Math.max(10, getLaneWidth(m) * 0.36);
+        const tHit = intersectRayCircle(ox, oy, dx, dy, tx, ty, tr);
+        if (tHit && tHit.t < segLen) {
+          segHits.push({
+            type: "target",
+            id: targetDef.id,
+            order: targetDef.order,
+            dist: totalDist + tHit.t,
+            x: tHit.x,
+            y: tHit.y,
+          });
+        }
+      }
+      segHits.sort((a, b) => a.dist - b.dist);
+      for (const sh of segHits) hits.push(sh);
+
       totalDist += best.t;
       points.push({ x: best.x, y: best.y });
 
       if (best.type === "goal") {
         hitGoal = true;
         endType = "goal";
-        hits.push({ x: best.x, y: best.y, type: "goal", id: "TARGET", dist: totalDist });
+        hits.push({ x: best.x, y: best.y, type: "goal", id: "T3", order: 3, dist: totalDist });
         break;
       }
 
@@ -1110,6 +1165,82 @@
     for (let i = 1; i < points.length; i++) {
       ctx.lineTo(points[i].x, points[i].y);
     }
+  }
+
+  // Phase 9 — Render multiple visible targets symmetrically on both realms
+  function drawTargets(m, palette) {
+    const laneW = getLaneWidth(m);
+    const pulse = 1 + Math.sin(state.pulsePhase) * 0.09;
+
+    TARGET_DEFS.forEach((tDef) => {
+      const isHit = state.laser.active && state.laser.hitTargetIds.has(tDef.id);
+      const r = tDef.isFinal ? Math.max(13, laneW * 0.48) : Math.max(11, laneW * 0.38);
+
+      [false, true].forEach((isMirrorRealm) => {
+        const p = normToPrimaryPx(tDef.nx, tDef.ny, m);
+        const cx = isMirrorRealm ? mirrorXAcrossAxis(p.x, m.centerX) : p.x;
+        const cy = p.y;
+        const ringColor = isHit
+          ? palette.goalAccent
+          : tDef.isFinal
+          ? palette.goalAccent
+          : isMirrorRealm
+          ? palette.secondary
+          : palette.primary;
+
+        ctx.save();
+
+        // Outer ambient target glow
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * (isHit ? 1.48 : 1.25) * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = isHit
+          ? palette.goalSoft
+          : tDef.isFinal
+          ? palette.goalSoft
+          : isMirrorRealm
+          ? palette.secondarySoft
+          : palette.primarySoft;
+        ctx.fill();
+
+        // Solid inner target aperture
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = palette.fieldBase;
+        ctx.fill();
+        ctx.lineWidth = isHit ? 2.6 : 2;
+        ctx.strokeStyle = ringColor;
+        ctx.stroke();
+
+        // Rotating dashed reticle ticks around sensor targets
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((isMirrorRealm ? -1 : 1) * state.time * (isHit ? 1.8 : 0.6));
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = ringColor;
+        ctx.globalAlpha = isHit ? 0.72 : 0.36;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 5]);
+        ctx.stroke();
+        ctx.restore();
+
+        // Visible numeric badge inside target center
+        ctx.font = `800 ${Math.max(9, Math.min(12, Math.round(r * 0.78)))}px system-ui, sans-serif`;
+        ctx.fillStyle = isHit ? palette.goalAccent : ringColor;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(tDef.order), cx, cy + 0.5);
+
+        // Crisp target ID label underneath (T1, T2, T3)
+        ctx.font = `700 ${Math.max(8, Math.min(10, Math.round(m.w * 0.011)))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillStyle = isHit ? palette.goalAccent : palette.labelMuted;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillText(tDef.id, cx, cy + r + 6);
+
+        ctx.restore();
+      });
+    });
   }
 
   function drawLaserBeams(m, palette) {
@@ -1720,6 +1851,9 @@
     // Structured mirrored corridor paths
     drawMirroredPaths(m, palette);
 
+    // Multiple visible optical targets (T1, T2, T3) on both realms
+    drawTargets(m, palette);
+
     // Visible mirrored laser beams fired from the bottom laser emitters
     drawLaserBeams(m, palette);
 
@@ -1805,6 +1939,8 @@
     state.laser.wallName = "";
     state.laser.bounces = 0;
     state.laser.detectedMirrorIndices = new Set();
+    state.laser.hitTargetIds = new Set();
+    state.laser.hitTargetOrder = [];
     state.laser.lastDetection = active ? "Traveling" : state.mode === "ready" ? "Standby" : "Off";
   }
 

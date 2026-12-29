@@ -100,13 +100,14 @@
         { id: "T2", order: 2, nx: 0.51, ny: 0.42, isFinal: false },
         { id: "T3", order: 3, nx: 0.66, ny: 0.24, isFinal: true },
       ],
+      obstacles: [],
     },
     {
       id: 2,
       title: "Mirror Relay",
       description:
-        "Guide the beam from the inner emitter across 4 targets in exact order: 1 → 2 → 3 → 4.",
-      hint: "Align M1 (−45°), M2 (−45°), M4 (45°), and M5 (−45°) to avoid the center axis.",
+        "Guide the beam from the inner emitter around the barrier walls across 4 targets: 1 → 2 → 3 → 4.",
+      hint: "Align M1 (−45°), M2 (−45°), M4 (45°), and M5 (−45°) to bypass both barriers.",
       baseScore: 1500,
       parMoves: 8,
       parTime: 60,
@@ -132,6 +133,10 @@
         { id: "T3", order: 3, nx: 0.56, ny: 0.24, isFinal: false },
         { id: "T4", order: 4, nx: 0.20, ny: 0.24, isFinal: true },
       ],
+      obstacles: [
+        { id: "B1", nx: 0.48, ny: 0.77, nw: 0.28, nh: 0.042 },
+        { id: "B2", nx: 0.48, ny: 0.55, nw: 0.34, nh: 0.042 },
+      ],
     },
   ];
 
@@ -140,6 +145,7 @@
   let START_NODE = MIRROR_PATH_NODES[0];
   let GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
   let TARGET_DEFS = LEVELS[0].targets;
+  let OBSTACLE_DEFS = LEVELS[0].obstacles;
   let FINAL_TARGET_ID = TARGET_DEFS[TARGET_DEFS.length - 1].id;
 
   function createInitialMirrors(levelIndex = 0) {
@@ -267,6 +273,9 @@
           mirrorGlass: "#bae6fd",
           mirrorSheen: "#ffffff",
           mirrorSelected: "#f59e0b",
+          obstacleFill: "#334155",
+          obstacleStripe: "rgba(245, 158, 11, 0.55)",
+          obstacleBorder: "#b45309",
         }
       : {
           canvasBg: "#070c18",
@@ -310,6 +319,9 @@
           mirrorGlass: "#7dd3fc",
           mirrorSheen: "#f8fafc",
           mirrorSelected: "#fbbf24",
+          obstacleFill: "#1e293b",
+          obstacleStripe: "rgba(251, 191, 36, 0.42)",
+          obstacleBorder: "#f59e0b",
         };
   }
 
@@ -761,6 +773,12 @@
             } else {
               latestLabel = `${h.id} ≠ T${expectedOrder}`;
             }
+          }
+        } else if (h.type === "obstacle") {
+          hitWallNow = true;
+          wallNameNow = "obstacle";
+          if (sequenceValid) {
+            latestLabel = "Blocked";
           }
         } else if (h.type === "wall") {
           hitWallNow = true;
@@ -1252,6 +1270,82 @@
     };
   }
 
+  function getObstacleRect(obsDef, m, isMirrorRealm) {
+    const center = normToPrimaryPx(obsDef.nx, obsDef.ny, m);
+    const w = Math.max(24, obsDef.nw * m.usableW);
+    const h = Math.max(8, Math.min(18, obsDef.nh * m.usableH));
+    const cx = isMirrorRealm ? mirrorXAcrossAxis(center.x, m.centerX) : center.x;
+    return {
+      x: cx - w / 2,
+      y: center.y - h / 2,
+      w,
+      h,
+      minX: cx - w / 2,
+      minY: center.y - h / 2,
+      maxX: cx + w / 2,
+      maxY: center.y + h / 2,
+      cx,
+      cy: center.y,
+    };
+  }
+
+  function intersectRayRect(ox, oy, dx, dy, rect) {
+    let tmin = -Infinity;
+    let tmax = Infinity;
+    if (Math.abs(dx) > 1e-6) {
+      const tx1 = (rect.minX - ox) / dx;
+      const tx2 = (rect.maxX - ox) / dx;
+      tmin = Math.max(tmin, Math.min(tx1, tx2));
+      tmax = Math.min(tmax, Math.max(tx1, tx2));
+    } else if (ox < rect.minX || ox > rect.maxX) {
+      return null;
+    }
+
+    if (Math.abs(dy) > 1e-6) {
+      const ty1 = (rect.minY - oy) / dy;
+      const ty2 = (rect.maxY - oy) / dy;
+      tmin = Math.max(tmin, Math.min(ty1, ty2));
+      tmax = Math.min(tmax, Math.max(ty1, ty2));
+    } else if (oy < rect.minY || oy > rect.maxY) {
+      return null;
+    }
+
+    if (tmax < Math.max(tmin, RAY_EPSILON)) return null;
+    const t = tmin > RAY_EPSILON ? tmin : tmax;
+    if (t <= RAY_EPSILON) return null;
+    return { t, x: ox + dx * t, y: oy + dy * t };
+  }
+
+  function drawObstacles(m, palette) {
+    if (!OBSTACLE_DEFS.length) return;
+    OBSTACLE_DEFS.forEach((obsDef) => {
+      [false, true].forEach((isMirrorRealm) => {
+        const rect = getObstacleRect(obsDef, m, isMirrorRealm);
+        ctx.save();
+        drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 4);
+        ctx.fillStyle = palette.obstacleFill;
+        ctx.fill();
+        ctx.clip();
+
+        // Diagonal optical hazard stripes
+        ctx.strokeStyle = palette.obstacleStripe;
+        ctx.lineWidth = 4;
+        for (let sx = rect.x - rect.h; sx < rect.x + rect.w + rect.h; sx += 12) {
+          ctx.beginPath();
+          ctx.moveTo(sx, rect.y + rect.h);
+          ctx.lineTo(sx + rect.h, rect.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 4);
+        ctx.strokeStyle = palette.obstacleBorder;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      });
+    });
+  }
+
   function traceLaserBeam(m, isMirrorRealm) {
     const { left, right } = getEmitterGeometry(m);
     const emitter = isMirrorRealm ? right : left;
@@ -1268,6 +1362,9 @@
 
     const mirrorGeoms = state.mirrors.map((mirrorObj) =>
       getMirrorGeometry(mirrorObj, m, isMirrorRealm)
+    );
+    const obstacleRects = OBSTACLE_DEFS.map((obsDef) =>
+      getObstacleRect(obsDef, m, isMirrorRealm)
     );
 
     let ox = emitter.x;
@@ -1303,7 +1400,21 @@
         };
       }
 
-      // 2. Check GOAL portal circle (target)
+      // 2. Check solid barrier obstacles (Level 2+)
+      for (let i = 0; i < obstacleRects.length; i++) {
+        const oHit = intersectRayRect(ox, oy, dx, dy, obstacleRects[i]);
+        if (oHit && (!best || oHit.t < best.t)) {
+          best = {
+            type: "obstacle",
+            id: OBSTACLE_DEFS[i].id,
+            t: oHit.t,
+            x: oHit.x,
+            y: oHit.y,
+          };
+        }
+      }
+
+      // 3. Check GOAL portal circle (target)
       const goalHit = intersectRayCircle(ox, oy, dx, dy, goalX, goalY, goalRadius);
       if (goalHit && (!best || goalHit.t < best.t)) {
         best = { type: "goal", t: goalHit.t, x: goalHit.x, y: goalHit.y };
@@ -1373,6 +1484,20 @@
           type: "goal",
           id: FINAL_TARGET_ID,
           order: TARGET_DEFS.length,
+          dist: totalDist,
+        });
+        break;
+      }
+
+      if (best.type === "obstacle") {
+        hitWall = true;
+        wallName = "obstacle";
+        endType = "obstacle";
+        hits.push({
+          x: best.x,
+          y: best.y,
+          type: "obstacle",
+          id: best.id,
           dist: totalDist,
         });
         break;
@@ -1650,9 +1775,14 @@
         ctx.restore();
       }
 
-      // Crisp wall / center-axis detection badge at impact site
+      // Crisp wall / center-axis / barrier detection badge at impact site
       if (isWallImpact) {
-        const label = trace.wallName === "axis" ? "AXIS" : "WALL";
+        const label =
+          trace.wallName === "obstacle"
+            ? "BLOCK"
+            : trace.wallName === "axis"
+            ? "AXIS"
+            : "WALL";
         ctx.save();
         ctx.beginPath();
         ctx.arc(tip.x, tip.y, 9, 0, Math.PI * 2);
@@ -2155,7 +2285,10 @@
     // Structured mirrored corridor paths
     drawMirroredPaths(m, palette);
 
-    // Multiple visible optical targets (T1, T2, T3) on both realms
+    // Solid optical barrier obstacles (Level 2+)
+    drawObstacles(m, palette);
+
+    // Multiple visible optical targets (T1, T2, T3...) on both realms
     drawTargets(m, palette);
 
     // Visible mirrored laser beams fired from the bottom laser emitters
@@ -2262,6 +2395,7 @@
     START_NODE = MIRROR_PATH_NODES[0];
     GOAL_NODE = MIRROR_PATH_NODES[MIRROR_PATH_NODES.length - 1];
     TARGET_DEFS = level.targets;
+    OBSTACLE_DEFS = level.obstacles || [];
     FINAL_TARGET_ID = TARGET_DEFS[TARGET_DEFS.length - 1].id;
 
     state.player.nx = START_NODE.nx;

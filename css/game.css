@@ -162,6 +162,61 @@
   color: var(--accent);
 }
 
+.hud-time {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-moves {
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="light"] .hud-time {
+  color: #0f172a;
+}
+
+[data-theme="light"] .hud-moves {
+  color: #b45309;
+}
+
+.overlay-stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 0 0 1.25rem;
+}
+
+.overlay-stats[hidden] {
+  display: none;
+}
+
+.stat-box {
+  min-width: 78px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.stat-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .icon-btn-level {
   font-size: 0.72rem;
   font-weight: 800;

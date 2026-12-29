@@ -32,6 +32,14 @@
           <span class="hud-label">Seq</span>
           <span class="hud-value hud-targets" id="hudSequence">0/3</span>
         </div>
+        <div class="hud-chip">
+          <span class="hud-label">Time</span>
+          <span class="hud-value hud-time" id="hudTime">00:00</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Moves</span>
+          <span class="hud-value hud-moves" id="hudMoves">0</span>
+        </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Laser</span>
           <span class="hud-value hud-laser" id="hudLaser">Standby</span>
@@ -186,6 +194,16 @@
             Fire the laser and rotate the mirrors so the reflected beam hits targets in exact order
             (1 → 2 → 3).
           </p>
+          <div class="overlay-stats" id="overlayStats" hidden>
+            <div class="stat-box">
+              <span class="stat-label">Time</span>
+              <span class="stat-value" id="statTime">00:00</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Moves</span>
+              <span class="stat-value" id="statMoves">0</span>
+            </div>
+          </div>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Fire Laser &amp; Start</button>
             <button type="button" class="btn btn-secondary overlay-secondary-btn" id="secondaryOverlayBtn" hidden>Replay</button>

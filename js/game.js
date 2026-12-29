@@ -25,6 +25,11 @@
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudLevel = document.getElementById("hudLevel");
   const hudSequence = document.getElementById("hudSequence");
+  const hudTime = document.getElementById("hudTime");
+  const hudMoves = document.getElementById("hudMoves");
+  const overlayStats = document.getElementById("overlayStats");
+  const statTime = document.getElementById("statTime");
+  const statMoves = document.getElementById("statMoves");
   const hudState = document.getElementById("hudState");
   const hudLaser = document.getElementById("hudLaser");
   const hudDetect = document.getElementById("hudDetect");
@@ -167,6 +172,9 @@
     },
     victoryTimer: 0,
     pendingVictory: false,
+    elapsedSeconds: 0,
+    lastDisplayedSec: -1,
+    moves: 0,
     mirrors: createInitialMirrors(0),
     selectedMirrorIndex: 0,
     hoveredMirrorIndex: -1,
@@ -348,6 +356,13 @@
     applyTheme(savedTheme || (prefersLight ? "light" : "dark"));
   }
 
+  function formatClock(totalSeconds) {
+    const whole = Math.max(0, Math.floor(totalSeconds));
+    const mins = Math.floor(whole / 60);
+    const secs = whole % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function updateHud() {
     const level = LEVELS[state.levelIndex] || LEVELS[0];
 
@@ -372,6 +387,14 @@
 
     if (hudMotion) {
       hudMotion.textContent = state.player.isMoving ? "Moving" : "Idle";
+    }
+
+    if (hudTime) {
+      hudTime.textContent = formatClock(state.elapsedSeconds);
+    }
+
+    if (hudMoves) {
+      hudMoves.textContent = String(state.moves);
     }
 
     if (hudMirror && state.mirrors[state.selectedMirrorIndex]) {
@@ -458,12 +481,16 @@
 
     if (!overlay) return;
     if (secondaryOverlayBtn) secondaryOverlayBtn.hidden = true;
+    if (overlayStats) overlayStats.hidden = true;
 
     if (state.mode === "playing") {
       overlay.classList.add("is-hidden");
     } else if (state.mode === "complete") {
       const hasNext = state.levelIndex < LEVELS.length - 1;
       overlay.classList.remove("is-hidden");
+      if (overlayStats) overlayStats.hidden = false;
+      if (statTime) statTime.textContent = formatClock(state.elapsedSeconds);
+      if (statMoves) statMoves.textContent = String(state.moves);
       if (overlayBadge) overlayBadge.textContent = `Level ${level.id} Complete`;
       if (overlayTitle) overlayTitle.textContent = hasNext ? `${level.title} Cleared!` : "All Levels Cleared!";
       if (overlayText) {
@@ -698,6 +725,16 @@
     state.time += dt;
     state.pulsePhase += dt * 2.4;
 
+    // Pause-safe level timer: only runs while actively playing before victory lock-in
+    if (state.mode === "playing" && !state.pendingVictory) {
+      state.elapsedSeconds += dt;
+      const wholeSec = Math.floor(state.elapsedSeconds);
+      if (wholeSec !== state.lastDisplayedSec) {
+        state.lastDisplayedSec = wholeSec;
+        if (hudTime) hudTime.textContent = formatClock(state.elapsedSeconds);
+      }
+    }
+
     // Constant physical beam travel speed scaled smoothly for desktop & mobile
     if (state.laser.active && state.mode === "playing") {
       const m = getHalfMetrics();
@@ -880,10 +917,11 @@
 
   function rotateMirror(index, deltaDeg) {
     const mirror = state.mirrors[index];
-    if (!mirror || state.mode === "complete") return;
+    if (!mirror || state.mode === "complete" || state.mode === "paused") return;
     state.selectedMirrorIndex = index;
     mirror.angleDeg = normalizeAngleDeg(mirror.angleDeg + deltaDeg);
     mirror.targetAngleDeg = mirror.angleDeg;
+    state.moves += 1;
     if (state.laser.active && state.mode === "playing") {
       const trace = traceLaserBeam(getHalfMetrics(), false);
       state.laser.travelDist = trace.totalDist; // Instant optical re-detection while tuning angles
@@ -2139,6 +2177,9 @@
     state.trail = [];
     state.activeKeys.clear();
     state.activeDirs.clear();
+    state.elapsedSeconds = 0;
+    state.lastDisplayedSec = 0;
+    state.moves = 0;
     state.mode = autoStart ? "playing" : "ready";
     resetLaserState(autoStart);
     evaluatePathStatus();

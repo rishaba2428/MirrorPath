@@ -17,6 +17,7 @@
   const secondaryOverlayBtn = document.getElementById("secondaryOverlayBtn");
   const levelSwitchBtn = document.getElementById("levelSwitchBtn");
   const levelSwitchLabel = document.getElementById("levelSwitchLabel");
+  const hintBtn = document.getElementById("hintBtn");
   const laserBtn = document.getElementById("laserBtn");
   const muteBtn = document.getElementById("muteBtn");
   const muteIcon = document.getElementById("muteIcon");
@@ -217,6 +218,8 @@
     stars: 0,
     mistakes: 0,
     hintsUsed: 0,
+    hintMirrorIndex: -1,
+    hintTimer: 0,
     progress: loadProgress(),
     mirrors: createInitialMirrors(0),
     selectedMirrorIndex: 0,
@@ -854,6 +857,12 @@
     state.time += dt;
     state.pulsePhase += dt * 2.4;
 
+    // Decay visual hint highlight ring
+    if (state.hintTimer > 0) {
+      state.hintTimer = Math.max(0, state.hintTimer - dt);
+      if (state.hintTimer === 0) state.hintMirrorIndex = -1;
+    }
+
     // Pause-safe level timer: only runs while actively playing before victory lock-in
     if (state.mode === "playing" && !state.pendingVictory) {
       state.elapsedSeconds += dt;
@@ -1068,10 +1077,13 @@
       const isSelected = idx === state.selectedMirrorIndex;
       const isHovered = idx === state.hoveredMirrorIndex;
       const isDetected = state.laser.active && state.laser.detectedMirrorIndices.has(idx);
+      const isHinted = state.hintTimer > 0 && idx === state.hintMirrorIndex;
 
       [false, true].forEach((isMirrorRealm) => {
         const g = getMirrorGeometry(mirrorObj, m, isMirrorRealm);
-        const accent = isSelected
+        const accent = isHinted
+          ? palette.goalAccent
+          : isSelected
           ? palette.mirrorSelected
           : isDetected
           ? palette.laserSpark
@@ -1081,6 +1093,16 @@
 
         ctx.save();
         ctx.translate(g.cx, g.cy);
+
+        // Optional hint pulse ring showing target angle
+        if (isHinted) {
+          const hp = 0.5 + 0.5 * Math.sin(state.time * 9);
+          ctx.beginPath();
+          ctx.arc(0, 0, g.halfLen * (1.05 + hp * 0.25), 0, Math.PI * 2);
+          ctx.strokeStyle = palette.goalAccent;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
 
         // Phase 8 — Active detection glow halo when beam strikes this mirror
         if (isDetected) {
@@ -1151,15 +1173,22 @@
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // Compact ID / angle tag for selected or hovered mirror
-        if (isSelected || isHovered) {
+        // Compact ID / angle / hint tag for selected, hovered, or hinted mirror
+        if (isSelected || isHovered || isHinted) {
           const shownDeg = Math.round(normalizeAngleDeg(g.angleDeg));
+          const targetDeg = Math.round(
+            normalizeAngleDeg(isMirrorRealm ? -mirrorObj.solvedAngleDeg : mirrorObj.solvedAngleDeg)
+          );
           const fontSize = Math.max(8, Math.min(10, Math.round(m.w * 0.011)));
           ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.fillStyle = accent;
           ctx.textAlign = "center";
           ctx.textBaseline = "bottom";
-          ctx.fillText(`${mirrorObj.id} ${shownDeg}°`, g.cx, g.cy - g.halfLen * 0.96 - 2);
+          ctx.fillText(
+            isHinted ? `${mirrorObj.id} → ${targetDeg}°` : `${mirrorObj.id} ${shownDeg}°`,
+            g.cx,
+            g.cy - g.halfLen * 0.96 - 2
+          );
         }
       });
     });
@@ -2432,6 +2461,8 @@
     state.stars = 0;
     state.mistakes = 0;
     state.hintsUsed = 0;
+    state.hintMirrorIndex = -1;
+    state.hintTimer = 0;
     state.mode = autoStart ? "playing" : "ready";
     resetLaserState(autoStart);
     evaluatePathStatus();
@@ -2509,11 +2540,27 @@
 
   if (startBtn) startBtn.addEventListener("click", startOrResume);
   if (secondaryOverlayBtn) secondaryOverlayBtn.addEventListener("click", resetPlayArea);
+  function triggerHint() {
+    if (state.mode === "complete") return;
+    const unalignedIdx = state.mirrors.findIndex(
+      (mObj) => Math.abs(normalizeAngleDeg(mObj.angleDeg - mObj.solvedAngleDeg)) > 0.5
+    );
+    if (unalignedIdx === -1) return;
+    state.selectedMirrorIndex = unalignedIdx;
+    state.hintMirrorIndex = unalignedIdx;
+    state.hintTimer = 4.0;
+    state.hintsUsed += 1;
+    if (window.MirrorAudio) window.MirrorAudio.targetHit(1);
+    updateHud();
+    render();
+  }
+
   if (levelSwitchBtn) {
     levelSwitchBtn.addEventListener("click", () => {
       loadLevel(state.levelIndex + 1, false);
     });
   }
+  if (hintBtn) hintBtn.addEventListener("click", triggerHint);
   if (laserBtn) laserBtn.addEventListener("click", toggleLaser);
   if (muteBtn) {
     muteBtn.addEventListener("click", () => {
@@ -2553,6 +2600,11 @@
         window.MirrorAudio.toggleMute();
         updateHud();
       }
+      return;
+    }
+
+    if (event.code === "KeyH" && !event.ctrlKey && !event.metaKey) {
+      if (!event.repeat) triggerHint();
       return;
     }
 

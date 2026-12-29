@@ -95,8 +95,10 @@
     },
     laser: {
       active: false,
-      progress: 0, // 0..1 beam propagation from emitter muzzle to goal portal
+      progress: 0, // 0..1 beam propagation along the ray-cast path
       hitGoal: false,
+      bounces: 0,
+      lastIncidenceDeg: 0,
       hoveringEmitter: false,
     },
     mirrors: createInitialMirrors(),
@@ -298,7 +300,13 @@
 
     if (hudLaser) {
       if (state.laser.active) {
-        hudLaser.textContent = state.laser.hitGoal ? "Linked" : "Firing";
+        if (state.laser.hitGoal && state.laser.progress >= 0.999) {
+          hudLaser.textContent = `Linked · ${state.laser.bounces}b`;
+        } else if (state.laser.progress >= 0.999) {
+          hudLaser.textContent = `Hit · ${state.laser.bounces}b`;
+        } else {
+          hudLaser.textContent = "Firing";
+        }
       } else {
         hudLaser.textContent = state.mode === "ready" ? "Standby" : "Off";
       }
@@ -355,11 +363,11 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 6 · Mirror Creation";
-      if (overlayTitle) overlayTitle.textContent = "Align the Mirrors";
+      if (overlayBadge) overlayBadge.textContent = "Phase 7 · Laser Reflection";
+      if (overlayTitle) overlayTitle.textContent = "Reflect the Beam";
       if (overlayText) {
         overlayText.textContent =
-          "Fire the twin laser emitters and click or tap any mirror to rotate it symmetrically inside the arena.";
+          "Fire the laser and rotate any mirror to bend the beam with realistic angle-of-incidence reflection toward the Goal portals.";
       }
       if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
@@ -454,12 +462,11 @@
     state.time += dt;
     state.pulsePhase += dt * 2.4;
 
-    // Animate visible laser beam propagation along the mirrored route
+  // Animate visible laser beam propagation along the ray-cast path
     if (state.laser.active && state.mode !== "paused") {
-      const prevGoal = state.laser.hitGoal;
+      const prevProgress = state.laser.progress;
       state.laser.progress = Math.min(1, state.laser.progress + dt * 1.15);
-      state.laser.hitGoal = state.laser.progress >= 0.999;
-      if (prevGoal !== state.laser.hitGoal) {
+      if (prevProgress < 0.999 && state.laser.progress >= 0.999) {
         updateHud();
       }
     }
@@ -630,6 +637,10 @@
     mirror.targetAngleDeg = mirror.angleDeg;
     if (state.laser.active) {
       state.laser.progress = 1; // Instant responsive update when tuning angles
+      const trace = traceLaserBeam(getHalfMetrics(), false);
+      state.laser.bounces = trace.bounceCount;
+      state.laser.hitGoal = trace.hitGoal;
+      state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
     }
     updateHud();
     render();
@@ -760,18 +771,186 @@
     return hitLeft || hitRight;
   }
 
-  function getLaserRoutePoints(m, isMirror) {
+  // Phase 7 — Realistic 2D ray-casting laser reflection engine
+  const MAX_REFLECTIONS = 10;
+  const RAY_EPSILON = 0.75;
+
+  function reflectVector(dx, dy, nx, ny) {
+    const dot = dx * nx + dy * ny;
+    const rx = dx - 2 * dot * nx;
+    const ry = dy - 2 * dot * ny;
+    const len = Math.hypot(rx, ry) || 1;
+    return { dx: rx / len, dy: ry / len };
+  }
+
+  function intersectRaySegment(ox, oy, dx, dy, ax, ay, bx, by) {
+    const sx = bx - ax;
+    const sy = by - ay;
+    const denom = dx * sy - dy * sx;
+    if (Math.abs(denom) < 1e-6) return null; // Parallel or grazing ray
+
+    const qpx = ax - ox;
+    const qpy = ay - oy;
+    const t = (qpx * sy - qpy * sx) / denom;
+    const u = (qpx * dy - qpy * dx) / denom;
+
+    if (t <= RAY_EPSILON || u < -0.001 || u > 1.001) return null;
+    return {
+      t,
+      x: ox + dx * t,
+      y: oy + dy * t,
+    };
+  }
+
+  function intersectRayCircle(ox, oy, dx, dy, cx, cy, r) {
+    const fx = ox - cx;
+    const fy = oy - cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - r * r;
+    const disc = b * b - 4 * c;
+    if (disc < 0) return null;
+    const sqrtDisc = Math.sqrt(disc);
+    const t1 = (-b - sqrtDisc) / 2;
+    const t2 = (-b + sqrtDisc) / 2;
+    const t = t1 > RAY_EPSILON ? t1 : t2 > RAY_EPSILON ? t2 : -1;
+    if (t <= RAY_EPSILON) return null;
+    return { t, x: ox + dx * t, y: oy + dy * t };
+  }
+
+  function intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY) {
+    let bestT = Infinity;
+    let nx = 0;
+    let ny = 0;
+
+    if (dx < -1e-6) {
+      const t = (minX - ox) / dx;
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 1; ny = 0; }
+    } else if (dx > 1e-6) {
+      const t = (maxX - ox) / dx;
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = -1; ny = 0; }
+    }
+
+    if (dy < -1e-6) {
+      const t = (minY - oy) / dy;
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = 1; }
+    } else if (dy > 1e-6) {
+      const t = (maxY - oy) / dy;
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = -1; }
+    }
+
+    if (!Number.isFinite(bestT)) return null;
+    return {
+      t: bestT,
+      x: ox + dx * bestT,
+      y: oy + dy * bestT,
+      nx,
+      ny,
+    };
+  }
+
+  function traceLaserBeam(m, isMirrorRealm) {
     const { left, right } = getEmitterGeometry(m);
-    const emitter = isMirror ? right : left;
-    const pts = [{ x: emitter.x, y: emitter.nozzleY }];
-    MIRROR_PATH_NODES.forEach((node) => {
-      const p = normToPrimaryPx(node.nx, node.ny, m);
-      pts.push({
-        x: isMirror ? mirrorXAcrossAxis(p.x, m.centerX) : p.x,
-        y: p.y,
+    const emitter = isMirrorRealm ? right : left;
+    const goalPxLeft = normToPrimaryPx(GOAL_NODE.nx, GOAL_NODE.ny, m);
+    const goalX = isMirrorRealm ? mirrorXAcrossAxis(goalPxLeft.x, m.centerX) : goalPxLeft.x;
+    const goalY = goalPxLeft.y;
+    const goalRadius = Math.max(12, getLaneWidth(m) * 0.48);
+
+    // Keep each realm's ray contained inside its own symmetrical half
+    const minX = isMirrorRealm ? m.centerX : m.x;
+    const maxX = isMirrorRealm ? m.x + m.w : m.centerX;
+    const minY = m.y;
+    const maxY = m.y + m.h;
+
+    const mirrorGeoms = state.mirrors.map((mirrorObj) =>
+      getMirrorGeometry(mirrorObj, m, isMirrorRealm)
+    );
+
+    let ox = emitter.x;
+    let oy = emitter.nozzleY;
+    let dx = 0;
+    let dy = -1; // Emitter fires strictly upward into the arena
+
+    const points = [{ x: ox, y: oy }];
+    const hits = [];
+    let bounceCount = 0;
+    let hitGoal = false;
+    let lastIncidenceDeg = 0;
+    let endType = "wall";
+    let lastMirrorIdx = -1;
+
+    for (let step = 0; step <= MAX_REFLECTIONS; step++) {
+      let best = null;
+
+      // 1. Check outer wall / center divider bounds
+      const wallHit = intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY);
+      if (wallHit) {
+        best = { type: "wall", t: wallHit.t, x: wallHit.x, y: wallHit.y, nx: wallHit.nx, ny: wallHit.ny };
+      }
+
+      // 2. Check GOAL portal circle
+      const goalHit = intersectRayCircle(ox, oy, dx, dy, goalX, goalY, goalRadius);
+      if (goalHit && (!best || goalHit.t < best.t)) {
+        best = { type: "goal", t: goalHit.t, x: goalHit.x, y: goalHit.y };
+      }
+
+      // 3. Check rotatable mirrors
+      for (let i = 0; i < mirrorGeoms.length; i++) {
+        if (i === lastMirrorIdx) continue;
+        const g = mirrorGeoms[i];
+        const mHit = intersectRaySegment(ox, oy, dx, dy, g.ax, g.ay, g.bx, g.by);
+        if (mHit && (!best || mHit.t < best.t)) {
+          // Double-sided flat optical mirror: flip normal to oppose incoming ray
+          let nx = -g.ty;
+          let ny = g.tx;
+          if (dx * nx + dy * ny > 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          best = { type: "mirror", index: i, t: mHit.t, x: mHit.x, y: mHit.y, nx, ny };
+        }
+      }
+
+      if (!best) break;
+
+      points.push({ x: best.x, y: best.y });
+
+      if (best.type === "goal") {
+        hitGoal = true;
+        endType = "goal";
+        hits.push({ x: best.x, y: best.y, type: "goal" });
+        break;
+      }
+
+      if (best.type === "wall") {
+        endType = "wall";
+        hits.push({ x: best.x, y: best.y, type: "wall", nx: best.nx, ny: best.ny });
+        break;
+      }
+
+      // Realistic mirror reflection using r = d - 2(d · n)n
+      const cosTheta = Math.max(0, Math.min(1, -(dx * best.nx + dy * best.ny)));
+      lastIncidenceDeg = Math.round((Math.acos(cosTheta) * 180) / Math.PI);
+      const reflected = reflectVector(dx, dy, best.nx, best.ny);
+
+      bounceCount += 1;
+      lastMirrorIdx = best.index;
+      hits.push({
+        x: best.x,
+        y: best.y,
+        type: "mirror",
+        nx: best.nx,
+        ny: best.ny,
+        incidenceDeg: lastIncidenceDeg,
       });
-    });
-    return pts;
+
+      ox = best.x;
+      oy = best.y;
+      dx = reflected.dx;
+      dy = reflected.dy;
+    }
+
+    return { points, hits, bounceCount, hitGoal, endType, lastIncidenceDeg };
   }
 
   function getPartialPolyline(points, progress) {
@@ -821,10 +1000,24 @@
     const beamMidW = Math.max(4.5, Math.min(7, beamOuterW * 0.36));
     const beamCoreW = Math.max(1.8, Math.min(2.8, beamMidW * 0.42));
 
-    [false, true].forEach((isMirror) => {
-      const fullPts = getLaserRoutePoints(m, isMirror);
-      const pts = getPartialPolyline(fullPts, state.laser.progress);
+    const leftTrace = traceLaserBeam(m, false);
+    const rightTrace = traceLaserBeam(m, true);
+
+    // Keep HUD physics readout synced with real ray-cast result
+    if (
+      state.laser.bounces !== leftTrace.bounceCount ||
+      state.laser.hitGoal !== leftTrace.hitGoal
+    ) {
+      state.laser.bounces = leftTrace.bounceCount;
+      state.laser.hitGoal = leftTrace.hitGoal;
+      state.laser.lastIncidenceDeg = leftTrace.lastIncidenceDeg;
+      updateHud();
+    }
+
+    [leftTrace, rightTrace].forEach((trace) => {
+      const pts = getPartialPolyline(trace.points, state.laser.progress);
       if (pts.length < 2) return;
+      const reachedEnd = state.laser.progress >= 0.999;
 
       ctx.save();
       ctx.lineCap = "round";
@@ -848,7 +1041,7 @@
       ctx.lineWidth = beamCoreW;
       ctx.stroke();
 
-      // 4. Traveling photon pulse beads along the beam
+      // 4. Traveling photon pulse beads along the reflected beam
       ctx.setLineDash([8, 28]);
       ctx.lineDashOffset = -state.time * 95;
       tracePointArray(pts);
@@ -858,29 +1051,31 @@
       ctx.stroke();
       ctx.restore();
 
-      // 5. Reflection flare nodes at each reached bend/corner
+      // 5. Realistic reflection impact flares at each reached mirror bounce
       for (let i = 1; i < pts.length - 1; i++) {
         const bp = pts[i];
         ctx.beginPath();
-        ctx.arc(bp.x, bp.y, beamMidW * 1.15 * flicker, 0, Math.PI * 2);
+        ctx.arc(bp.x, bp.y, beamMidW * 1.3 * flicker, 0, Math.PI * 2);
         ctx.fillStyle = palette.laserOuter;
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(bp.x, bp.y, beamCoreW * 1.25, 0, Math.PI * 2);
+        ctx.arc(bp.x, bp.y, beamCoreW * 1.35, 0, Math.PI * 2);
         ctx.fillStyle = palette.laserCore;
         ctx.fill();
       }
 
-      // 6. Active beam tip spark / Goal impact bloom
+      // 6. Tip spark / Wall impact flare / Goal resonance bloom
       const tip = pts[pts.length - 1];
-      const tipRadius = (state.laser.hitGoal ? 16 : 11) * (0.9 + Math.sin(state.time * 20) * 0.14);
+      const isGoalImpact = reachedEnd && trace.hitGoal;
+      const tipRadius =
+        (isGoalImpact ? 17 : reachedEnd ? 13 : 10) * (0.9 + Math.sin(state.time * 20) * 0.14);
       ctx.beginPath();
       ctx.arc(tip.x, tip.y, tipRadius, 0, Math.PI * 2);
-      ctx.fillStyle = state.laser.hitGoal ? palette.goalSoft : palette.laserOuter;
+      ctx.fillStyle = isGoalImpact ? palette.goalSoft : palette.laserOuter;
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(tip.x, tip.y, state.laser.hitGoal ? 5.5 : 3.8, 0, Math.PI * 2);
-      ctx.fillStyle = state.laser.hitGoal ? palette.goalAccent : palette.laserCore;
+      ctx.arc(tip.x, tip.y, isGoalImpact ? 5.8 : 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = isGoalImpact ? palette.goalAccent : palette.laserCore;
       ctx.fill();
     });
   }

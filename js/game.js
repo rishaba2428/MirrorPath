@@ -22,6 +22,7 @@
   const mobileResetBtn = document.getElementById("mobileResetBtn");
   const hudState = document.getElementById("hudState");
   const hudLaser = document.getElementById("hudLaser");
+  const hudDetect = document.getElementById("hudDetect");
   const hudMirror = document.getElementById("hudMirror");
   const hudMotion = document.getElementById("hudMotion");
   const hudPathSync = document.getElementById("hudPathSync");
@@ -95,10 +96,16 @@
     },
     laser: {
       active: false,
-      progress: 0, // 0..1 beam propagation along the ray-cast path
+      progress: 0, // 0..1 normalized beam propagation
+      travelDist: 0, // Current traveled beam distance in CSS pixels
+      totalDist: 0, // Full ray-cast distance in CSS pixels
       hitGoal: false,
+      hitWall: false,
+      wallName: "",
       bounces: 0,
       lastIncidenceDeg: 0,
+      detectedMirrorIndices: new Set(),
+      lastDetection: "Standby",
       hoveringEmitter: false,
     },
     mirrors: createInitialMirrors(),
@@ -305,12 +312,18 @@
         } else if (state.laser.progress >= 0.999) {
           hudLaser.textContent = `Hit · ${state.laser.bounces}b`;
         } else {
-          hudLaser.textContent = "Firing";
+          hudLaser.textContent = "Traveling";
         }
       } else {
         hudLaser.textContent = state.mode === "ready" ? "Standby" : "Off";
       }
       hudLaser.classList.toggle("is-on", state.laser.active);
+    }
+
+    if (hudDetect) {
+      hudDetect.textContent = state.laser.active ? state.laser.lastDetection : state.mode === "ready" ? "Standby" : "Off";
+      hudDetect.classList.toggle("is-target", state.laser.active && state.laser.hitGoal && state.laser.progress >= 0.999);
+      hudDetect.classList.toggle("is-wall", state.laser.active && state.laser.hitWall && state.laser.progress >= 0.999);
     }
 
     if (laserBtn) {
@@ -363,11 +376,11 @@
       if (startBtn) startBtn.textContent = "Resume";
     } else {
       overlay.classList.remove("is-hidden");
-      if (overlayBadge) overlayBadge.textContent = "Phase 7 · Laser Reflection";
-      if (overlayTitle) overlayTitle.textContent = "Reflect the Beam";
+      if (overlayBadge) overlayBadge.textContent = "Phase 8 · Laser Detection";
+      if (overlayTitle) overlayTitle.textContent = "Detect the Path";
       if (overlayText) {
         overlayText.textContent =
-          "Fire the laser and rotate any mirror to bend the beam with realistic angle-of-incidence reflection toward the Goal portals.";
+          "Fire the laser to watch it travel through the arena, detecting mirrors, outer walls, the center axis, and the Goal target in real time.";
       }
       if (startBtn) startBtn.textContent = "Fire Laser & Start";
     }
@@ -458,17 +471,73 @@
     updateHud();
   }
 
+  function syncLaserDetections(trace) {
+    const prevDetect = state.laser.lastDetection;
+    const prevBounces = state.laser.bounces;
+    const prevGoal = state.laser.hitGoal;
+    const prevWall = state.laser.hitWall;
+    const prevCount = state.laser.detectedMirrorIndices.size;
+
+    state.laser.totalDist = trace.totalDist;
+    if (trace.totalDist > 0) {
+      state.laser.travelDist = Math.min(state.laser.travelDist, trace.totalDist);
+      state.laser.progress = state.laser.travelDist / trace.totalDist;
+    } else {
+      state.laser.progress = 0;
+    }
+
+    const detected = new Set();
+    let latestLabel = "Traveling";
+    let hitGoalNow = false;
+    let hitWallNow = false;
+    let wallNameNow = "";
+
+    for (const h of trace.hits) {
+      if (h.dist <= state.laser.travelDist + 0.5) {
+        if (h.type === "mirror") {
+          detected.add(h.index);
+          latestLabel = `${h.id} · ${h.incidenceDeg}°`;
+        } else if (h.type === "goal") {
+          hitGoalNow = true;
+          latestLabel = "Target!";
+        } else if (h.type === "wall") {
+          hitWallNow = true;
+          wallNameNow = h.wall;
+          latestLabel = h.wall === "axis" ? "Axis" : "Wall";
+        }
+      }
+    }
+
+    state.laser.detectedMirrorIndices = detected;
+    state.laser.lastDetection = latestLabel;
+    state.laser.hitGoal = hitGoalNow;
+    state.laser.hitWall = hitWallNow;
+    state.laser.wallName = wallNameNow;
+    state.laser.bounces = detected.size;
+    state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
+
+    if (
+      prevDetect !== latestLabel ||
+      prevBounces !== detected.size ||
+      prevGoal !== hitGoalNow ||
+      prevWall !== hitWallNow ||
+      prevCount !== detected.size
+    ) {
+      updateHud();
+    }
+  }
+
   function update(dt) {
     state.time += dt;
     state.pulsePhase += dt * 2.4;
 
-  // Animate visible laser beam propagation along the ray-cast path
+    // Constant physical beam travel speed scaled smoothly for desktop & mobile
     if (state.laser.active && state.mode !== "paused") {
-      const prevProgress = state.laser.progress;
-      state.laser.progress = Math.min(1, state.laser.progress + dt * 1.15);
-      if (prevProgress < 0.999 && state.laser.progress >= 0.999) {
-        updateHud();
-      }
+      const m = getHalfMetrics();
+      const trace = traceLaserBeam(m, false);
+      const speedPx = Math.max(460, Math.min(1250, (m.halfW + m.h) * 1.15));
+      state.laser.travelDist = Math.min(trace.totalDist, state.laser.travelDist + speedPx * dt);
+      syncLaserDetections(trace);
     }
 
     if (state.mode !== "playing") return;
@@ -636,11 +705,9 @@
     mirror.angleDeg = normalizeAngleDeg(mirror.angleDeg + deltaDeg);
     mirror.targetAngleDeg = mirror.angleDeg;
     if (state.laser.active) {
-      state.laser.progress = 1; // Instant responsive update when tuning angles
       const trace = traceLaserBeam(getHalfMetrics(), false);
-      state.laser.bounces = trace.bounceCount;
-      state.laser.hitGoal = trace.hitGoal;
-      state.laser.lastIncidenceDeg = trace.lastIncidenceDeg;
+      state.laser.travelDist = trace.totalDist; // Instant optical re-detection while tuning angles
+      syncLaserDetections(trace);
     }
     updateHud();
     render();
@@ -650,17 +717,28 @@
     state.mirrors.forEach((mirrorObj, idx) => {
       const isSelected = idx === state.selectedMirrorIndex;
       const isHovered = idx === state.hoveredMirrorIndex;
+      const isDetected = state.laser.active && state.laser.detectedMirrorIndices.has(idx);
 
       [false, true].forEach((isMirrorRealm) => {
         const g = getMirrorGeometry(mirrorObj, m, isMirrorRealm);
         const accent = isSelected
           ? palette.mirrorSelected
+          : isDetected
+          ? palette.laserSpark
           : isMirrorRealm
           ? palette.secondary
           : palette.primary;
 
         ctx.save();
         ctx.translate(g.cx, g.cy);
+
+        // Phase 8 — Active detection glow halo when beam strikes this mirror
+        if (isDetected) {
+          ctx.beginPath();
+          ctx.arc(0, 0, g.halfLen * (0.9 + Math.sin(state.time * 12) * 0.08), 0, Math.PI * 2);
+          ctx.fillStyle = palette.laserOuter;
+          ctx.fill();
+        }
 
         // Hover / Selection ring
         if (isSelected || isHovered) {
@@ -817,25 +895,32 @@
     return { t, x: ox + dx * t, y: oy + dy * t };
   }
 
-  function intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY) {
+  function intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY, isMirrorRealm) {
     let bestT = Infinity;
     let nx = 0;
     let ny = 0;
+    let wall = "";
 
     if (dx < -1e-6) {
       const t = (minX - ox) / dx;
-      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 1; ny = 0; }
+      if (t > RAY_EPSILON && t < bestT) {
+        bestT = t; nx = 1; ny = 0;
+        wall = isMirrorRealm ? "axis" : "left";
+      }
     } else if (dx > 1e-6) {
       const t = (maxX - ox) / dx;
-      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = -1; ny = 0; }
+      if (t > RAY_EPSILON && t < bestT) {
+        bestT = t; nx = -1; ny = 0;
+        wall = isMirrorRealm ? "right" : "axis";
+      }
     }
 
     if (dy < -1e-6) {
       const t = (minY - oy) / dy;
-      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = 1; }
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = 1; wall = "top"; }
     } else if (dy > 1e-6) {
       const t = (maxY - oy) / dy;
-      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = -1; }
+      if (t > RAY_EPSILON && t < bestT) { bestT = t; nx = 0; ny = -1; wall = "bottom"; }
     }
 
     if (!Number.isFinite(bestT)) return null;
@@ -845,6 +930,7 @@
       y: oy + dy * bestT,
       nx,
       ny,
+      wall,
     };
   }
 
@@ -873,8 +959,11 @@
 
     const points = [{ x: ox, y: oy }];
     const hits = [];
+    let totalDist = 0;
     let bounceCount = 0;
     let hitGoal = false;
+    let hitWall = false;
+    let wallName = "";
     let lastIncidenceDeg = 0;
     let endType = "wall";
     let lastMirrorIdx = -1;
@@ -883,12 +972,20 @@
       let best = null;
 
       // 1. Check outer wall / center divider bounds
-      const wallHit = intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY);
+      const wallHit = intersectRayBounds(ox, oy, dx, dy, minX, minY, maxX, maxY, isMirrorRealm);
       if (wallHit) {
-        best = { type: "wall", t: wallHit.t, x: wallHit.x, y: wallHit.y, nx: wallHit.nx, ny: wallHit.ny };
+        best = {
+          type: "wall",
+          wall: wallHit.wall,
+          t: wallHit.t,
+          x: wallHit.x,
+          y: wallHit.y,
+          nx: wallHit.nx,
+          ny: wallHit.ny,
+        };
       }
 
-      // 2. Check GOAL portal circle
+      // 2. Check GOAL portal circle (target)
       const goalHit = intersectRayCircle(ox, oy, dx, dy, goalX, goalY, goalRadius);
       if (goalHit && (!best || goalHit.t < best.t)) {
         best = { type: "goal", t: goalHit.t, x: goalHit.x, y: goalHit.y };
@@ -907,24 +1004,44 @@
             nx = -nx;
             ny = -ny;
           }
-          best = { type: "mirror", index: i, t: mHit.t, x: mHit.x, y: mHit.y, nx, ny };
+          best = {
+            type: "mirror",
+            index: i,
+            id: state.mirrors[i].id,
+            t: mHit.t,
+            x: mHit.x,
+            y: mHit.y,
+            nx,
+            ny,
+          };
         }
       }
 
       if (!best) break;
 
+      totalDist += best.t;
       points.push({ x: best.x, y: best.y });
 
       if (best.type === "goal") {
         hitGoal = true;
         endType = "goal";
-        hits.push({ x: best.x, y: best.y, type: "goal" });
+        hits.push({ x: best.x, y: best.y, type: "goal", id: "TARGET", dist: totalDist });
         break;
       }
 
       if (best.type === "wall") {
+        hitWall = true;
+        wallName = best.wall;
         endType = "wall";
-        hits.push({ x: best.x, y: best.y, type: "wall", nx: best.nx, ny: best.ny });
+        hits.push({
+          x: best.x,
+          y: best.y,
+          type: "wall",
+          wall: best.wall,
+          dist: totalDist,
+          nx: best.nx,
+          ny: best.ny,
+        });
         break;
       }
 
@@ -939,6 +1056,9 @@
         x: best.x,
         y: best.y,
         type: "mirror",
+        index: best.index,
+        id: best.id,
+        dist: totalDist,
         nx: best.nx,
         ny: best.ny,
         incidenceDeg: lastIncidenceDeg,
@@ -950,7 +1070,7 @@
       dy = reflected.dy;
     }
 
-    return { points, hits, bounceCount, hitGoal, endType, lastIncidenceDeg };
+    return { points, hits, totalDist, bounceCount, hitGoal, hitWall, wallName, endType, lastIncidenceDeg };
   }
 
   function getPartialPolyline(points, progress) {
@@ -993,7 +1113,7 @@
   }
 
   function drawLaserBeams(m, palette) {
-    if (!state.laser.active || state.laser.progress <= 0.005) return;
+    if (!state.laser.active || state.laser.travelDist <= 1) return;
 
     const flicker = 0.92 + Math.sin(state.time * 28) * 0.08;
     const beamOuterW = Math.max(12, Math.min(18, getLaneWidth(m) * 0.42)) * flicker;
@@ -1003,21 +1123,20 @@
     const leftTrace = traceLaserBeam(m, false);
     const rightTrace = traceLaserBeam(m, true);
 
-    // Keep HUD physics readout synced with real ray-cast result
-    if (
-      state.laser.bounces !== leftTrace.bounceCount ||
-      state.laser.hitGoal !== leftTrace.hitGoal
-    ) {
-      state.laser.bounces = leftTrace.bounceCount;
-      state.laser.hitGoal = leftTrace.hitGoal;
-      state.laser.lastIncidenceDeg = leftTrace.lastIncidenceDeg;
-      updateHud();
-    }
+    syncLaserDetections(leftTrace);
 
-    [leftTrace, rightTrace].forEach((trace) => {
-      const pts = getPartialPolyline(trace.points, state.laser.progress);
+    const progress =
+      leftTrace.totalDist > 0
+        ? Math.min(1, state.laser.travelDist / leftTrace.totalDist)
+        : 0;
+
+    [
+      { trace: leftTrace, isMirror: false },
+      { trace: rightTrace, isMirror: true },
+    ].forEach(({ trace, isMirror }) => {
+      const pts = getPartialPolyline(trace.points, progress);
       if (pts.length < 2) return;
-      const reachedEnd = state.laser.progress >= 0.999;
+      const reachedEnd = progress >= 0.999;
 
       ctx.save();
       ctx.lineCap = "round";
@@ -1064,11 +1183,13 @@
         ctx.fill();
       }
 
-      // 6. Tip spark / Wall impact flare / Goal resonance bloom
+      // 6. Tip spark / Wall impact flare / Target confirmation ring
       const tip = pts[pts.length - 1];
       const isGoalImpact = reachedEnd && trace.hitGoal;
+      const isWallImpact = reachedEnd && trace.hitWall;
       const tipRadius =
-        (isGoalImpact ? 17 : reachedEnd ? 13 : 10) * (0.9 + Math.sin(state.time * 20) * 0.14);
+        (isGoalImpact ? 19 : isWallImpact ? 14 : 10) * (0.9 + Math.sin(state.time * 20) * 0.14);
+
       ctx.beginPath();
       ctx.arc(tip.x, tip.y, tipRadius, 0, Math.PI * 2);
       ctx.fillStyle = isGoalImpact ? palette.goalSoft : palette.laserOuter;
@@ -1077,6 +1198,42 @@
       ctx.arc(tip.x, tip.y, isGoalImpact ? 5.8 : 3.8, 0, Math.PI * 2);
       ctx.fillStyle = isGoalImpact ? palette.goalAccent : palette.laserCore;
       ctx.fill();
+
+      // Expanding emerald TARGET LOCKED ring
+      if (isGoalImpact) {
+        const ringPhase = (state.time * 1.4) % 1;
+        const goalPxLeft = normToPrimaryPx(GOAL_NODE.nx, GOAL_NODE.ny, m);
+        const gx = isMirror ? mirrorXAcrossAxis(goalPxLeft.x, m.centerX) : goalPxLeft.x;
+        const gr = Math.max(12, getLaneWidth(m) * 0.48);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(gx, goalPxLeft.y, gr + ringPhase * 18, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.goalAccent;
+        ctx.globalAlpha = 1 - ringPhase;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Crisp wall / center-axis detection badge at impact site
+      if (isWallImpact) {
+        const label = trace.wallName === "axis" ? "AXIS" : "WALL";
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, 9, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.laserSpark;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        const tagX = Math.max(m.x + 22, Math.min(m.x + m.w - 22, tip.x + (isMirror ? -24 : 24)));
+        const tagY = Math.max(m.y + 14, Math.min(m.y + m.h - 14, tip.y));
+        ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = palette.laserSpark;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, tagX, tagY);
+        ctx.restore();
+      }
     });
   }
 
@@ -1638,11 +1795,22 @@
     window.requestAnimationFrame(loop);
   }
 
+  function resetLaserState(active) {
+    state.laser.active = active;
+    state.laser.progress = 0;
+    state.laser.travelDist = 0;
+    state.laser.totalDist = 0;
+    state.laser.hitGoal = false;
+    state.laser.hitWall = false;
+    state.laser.wallName = "";
+    state.laser.bounces = 0;
+    state.laser.detectedMirrorIndices = new Set();
+    state.laser.lastDetection = active ? "Traveling" : state.mode === "ready" ? "Standby" : "Off";
+  }
+
   function startOrResume() {
     if (state.mode === "ready") {
-      state.laser.active = true;
-      state.laser.progress = 0;
-      state.laser.hitGoal = false;
+      resetLaserState(true);
     }
     state.mode = "playing";
     evaluatePathStatus();
@@ -1652,18 +1820,12 @@
   function toggleLaser() {
     if (state.mode === "ready") {
       // Starting from the emitter fires the laser AND begins the puzzle
-      state.laser.active = true;
-      state.laser.progress = 0;
-      state.laser.hitGoal = false;
+      resetLaserState(true);
       state.mode = "playing";
     } else if (state.laser.active) {
-      state.laser.active = false;
-      state.laser.progress = 0;
-      state.laser.hitGoal = false;
+      resetLaserState(false);
     } else {
-      state.laser.active = true;
-      state.laser.progress = 0;
-      state.laser.hitGoal = false;
+      resetLaserState(true);
       if (state.mode === "paused") state.mode = "playing";
     }
     evaluatePathStatus();
@@ -1696,9 +1858,7 @@
     state.player.vy = 0;
     state.player.isMoving = false;
     state.player.movingGraceTimer = 0;
-    state.laser.active = true;
-    state.laser.progress = 0;
-    state.laser.hitGoal = false;
+    resetLaserState(true);
     state.mirrors = createInitialMirrors();
     state.selectedMirrorIndex = 0;
     state.trail = [];

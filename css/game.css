@@ -121,6 +121,30 @@
   color: #0369a1;
 }
 
+.hud-detect {
+  color: #f59e0b;
+}
+
+.hud-detect.is-target {
+  color: #34d399;
+}
+
+.hud-detect.is-wall {
+  color: #fb7185;
+}
+
+[data-theme="light"] .hud-detect {
+  color: #b45309;
+}
+
+[data-theme="light"] .hud-detect.is-target {
+  color: #059669;
+}
+
+[data-theme="light"] .hud-detect.is-wall {
+  color: #e11d48;
+}
+
 .hud-laser {
   color: #f43f5e;
 }

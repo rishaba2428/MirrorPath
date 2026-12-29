@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="MirrorPath Phase 7 — Realistic physics-based laser reflection off rotatable mirrored optical reflectors." />
-  <title>MirrorPath — Laser Reflection</title>
+  <meta name="description" content="MirrorPath Phase 8 — Progressive laser travel with real-time mirror, wall, and target detection." />
+  <title>MirrorPath — Laser Detection</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/game.css" />
@@ -26,7 +26,7 @@
       <div class="hud-stats" role="status" aria-live="polite">
         <div class="hud-chip hud-chip-phase">
           <span class="hud-label">Phase</span>
-          <span class="hud-value">7</span>
+          <span class="hud-value">8</span>
         </div>
         <div class="hud-chip">
           <span class="hud-label">State</span>
@@ -35,6 +35,10 @@
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Laser</span>
           <span class="hud-value hud-laser" id="hudLaser">Standby</span>
+        </div>
+        <div class="hud-chip hud-chip-desktop">
+          <span class="hud-label">Detect</span>
+          <span class="hud-value hud-detect" id="hudDetect">Standby</span>
         </div>
         <div class="hud-chip hud-chip-desktop">
           <span class="hud-label">Mirror</span>
@@ -163,11 +167,11 @@
 
       <div class="playarea-overlay" id="playareaOverlay">
         <div class="overlay-card">
-          <span class="badge overlay-badge" id="overlayBadge">Phase 7 · Laser Reflection</span>
-          <h1 class="overlay-title" id="overlayTitle">Reflect the Beam</h1>
+          <span class="badge overlay-badge" id="overlayBadge">Phase 8 · Laser Detection</span>
+          <h1 class="overlay-title" id="overlayTitle">Detect the Path</h1>
           <p class="overlay-text" id="overlayText">
-            Fire the laser and rotate any mirror to bend the beam with realistic angle-of-incidence
-            reflection toward the Goal portals.
+            Fire the laser to watch it travel through the arena, detecting mirrors, outer walls,
+            the center axis, and the Goal target in real time.
           </p>
           <div class="overlay-actions">
             <button type="button" class="btn btn-primary" id="startBtn">Fire Laser &amp; Start</button>
